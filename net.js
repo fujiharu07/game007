@@ -15,7 +15,7 @@
   // 読み違えやすい文字（0 O 1 I L 2 Z 5 S 8 B 6 G）を除いた 22 文字
   const CODE_CHARS = "ACDEFHJKMNPQRTUVWXY347";
   const CODE_LEN = 5;
-  const PROTOCOL = 2; // 互いの作りが違うと同期できないので、つないだ直後に確かめる（2: 横から見た 2D のバトル）
+  const PROTOCOL = 3; // 互いの作りが違うと同期できないので、つないだ直後に確かめる（3: 壁で囲まれた部屋のステージ）
   const CONNECT_TIMEOUT = 12000; // パスを入れてから、つながるまで待つ時間（ms）
   const HEARTBEAT = 1000; // 生きていることを知らせる間隔（ms）
   const PEER_TIMEOUT = 8000; // この時間なにも届かなければ、相手が切れたとみなす（ms）
