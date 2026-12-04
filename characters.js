@@ -1,5 +1,5 @@
 // ぷちはじき — キャラクター定義と描画
-// 選択画面と、次に作るアクションバトルの両方から使う共通データ。
+// 選択画面とアクションバトルの両方から使う共通データ。
 // ES Modules は file:// で開くと読み込めないため、window.PUCHI に載せて共有する。
 "use strict";
 
@@ -15,13 +15,22 @@
     dark: { label: "闇", color: "#9a6be0" },
   };
 
-  // stats の単位（バトル実装での想定）
+  // stats の単位
   //   moveSpeed: 移動速度（論理 px/秒）
   //   attack: 通常攻撃 1 発の威力（クリスタルを削る量の基準値。100 でちょうど 1 個）
   //   attackRange: 通常攻撃の届く距離（論理 px）
   //   attackInterval: 通常攻撃の間隔（秒）
   //   skillPower: スキルの威力（attack と同じ基準）
   //   skillCooldown: スキルを再び使えるまでの時間（秒）
+  //
+  // normal.type / skill.type は技の動き方、params はその技だけが使う値（単位は論理 px・秒）。
+  //   melee: 目の前を殴る        multi: 目の前を params.hits 回、params.gap 秒おきに引っかく
+  //   shot:  まっすぐ飛ぶ弾      lob:   山なりに飛び、落ちた所で params.splash の範囲に当たる
+  //   beam:  一瞬で届く細い光線
+  //   dash:  前へ突進して通り道の相手をはね飛ばす   ring:  まわりに当てて押し返す
+  //   vine:  前方の帯に当てて足止めする            spread: params.count 発を扇状に撃つ
+  //   shade: 消えてから相手の背後に出て斬る
+  // 動きの実装は battle-sim.js にある。
   // 属性の有利・不利はまだ入れない。
   const CHARACTERS = [
     {
@@ -34,12 +43,16 @@
       normal: {
         name: "ひのこパンチ",
         desc: "目の前の相手を、炎をまとった拳でなぐる。近い距離の連打が得意。",
+        type: "melee",
+        params: {},
       },
       skill: {
         name: "バーニングダッシュ",
         desc: "炎の尾を引いて前へ一直線に突進し、通り道の相手をはね飛ばす。",
+        type: "dash",
+        params: { speed: 640, time: 0.34, knockback: 360 },
       },
-      stats: { moveSpeed: 150, attack: 34, attackRange: 46, attackInterval: 0.6, skillPower: 120, skillCooldown: 8 },
+      stats: { moveSpeed: 155, attack: 36, attackRange: 46, attackInterval: 0.55, skillPower: 110, skillCooldown: 7 },
     },
     {
       id: "water",
@@ -51,12 +64,16 @@
       normal: {
         name: "あわしずくショット",
         desc: "水のたまを 1 発飛ばす。遠くの相手にも届く。",
+        type: "shot",
+        params: { speed: 380, radius: 9 },
       },
       skill: {
         name: "うずしおリング",
         desc: "自分のまわりに渦を起こし、近くの相手を巻きこんで押し返す。",
+        type: "ring",
+        params: { radius: 115, knockback: 460 },
       },
-      stats: { moveSpeed: 135, attack: 24, attackRange: 160, attackInterval: 0.8, skillPower: 90, skillCooldown: 9 },
+      stats: { moveSpeed: 140, attack: 26, attackRange: 220, attackInterval: 0.75, skillPower: 90, skillCooldown: 8 },
     },
     {
       id: "wood",
@@ -68,12 +85,16 @@
       normal: {
         name: "どんぐりスロー",
         desc: "かたいどんぐりを山なりに投げる。少し遅いが重い一撃。",
+        type: "lob",
+        params: { splash: 30, peak: 70 },
       },
       skill: {
         name: "からみツタ",
         desc: "地面からツタを伸ばし、前方の相手の足をしばらく止める。",
+        type: "vine",
+        params: { length: 190, width: 70, delay: 0.3, life: 1.1, rootTime: 1.6 },
       },
-      stats: { moveSpeed: 110, attack: 40, attackRange: 110, attackInterval: 1.0, skillPower: 70, skillCooldown: 11 },
+      stats: { moveSpeed: 120, attack: 45, attackRange: 190, attackInterval: 0.9, skillPower: 70, skillCooldown: 10 },
     },
     {
       id: "light",
@@ -85,12 +106,16 @@
       normal: {
         name: "きらめきビーム",
         desc: "細い光線を短く撃つ。出が早く、すばやく何度も撃てる。",
+        type: "beam",
+        params: { width: 6 },
       },
       skill: {
         name: "プリズムスター",
         desc: "光の星を 3 方向へ放ち、広い範囲の相手をまとめて撃ち抜く。",
+        type: "spread",
+        params: { count: 3, spread: 0.42, speed: 430, range: 330, radius: 12 },
       },
-      stats: { moveSpeed: 170, attack: 20, attackRange: 130, attackInterval: 0.45, skillPower: 100, skillCooldown: 10 },
+      stats: { moveSpeed: 160, attack: 16, attackRange: 140, attackInterval: 0.55, skillPower: 80, skillCooldown: 8 },
     },
     {
       id: "dark",
@@ -102,12 +127,16 @@
       normal: {
         name: "シャドウクロー",
         desc: "かげの爪で引っかく。2 回つづけて当たる。",
+        type: "multi",
+        params: { hits: 2, gap: 0.32 },
       },
       skill: {
         name: "かげわたり",
         desc: "かげの中にもぐって少しのあいだ消え、出たところで相手を切り裂く。",
+        type: "shade",
+        params: { hideTime: 0.55, slashRange: 75, behind: 44 },
       },
-      stats: { moveSpeed: 145, attack: 30, attackRange: 50, attackInterval: 0.7, skillPower: 110, skillCooldown: 9 },
+      stats: { moveSpeed: 150, attack: 25, attackRange: 50, attackInterval: 0.7, skillPower: 110, skillCooldown: 9 },
     },
   ];
 

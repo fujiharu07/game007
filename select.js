@@ -11,8 +11,8 @@
   // 能力値をバーで見せるときの上限（全キャラの最大値に少し余裕をもたせる）
   const STAT_VIEW = [
     { key: "moveSpeed", label: "移動速度", max: 180, unit: "" },
-    { key: "attack", label: "攻撃力", max: 45, unit: "" },
-    { key: "attackRange", label: "射程", max: 170, unit: "" },
+    { key: "attack", label: "攻撃力", max: 50, unit: "" },
+    { key: "attackRange", label: "射程", max: 240, unit: "" },
     // クールダウンは短いほど強いので、バーは逆向き（短いほど長いバー）にする
     { key: "skillCooldown", label: "スキル CT", max: 12, unit: "秒", invert: true },
   ];
