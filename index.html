@@ -14,7 +14,7 @@
     <section id="menu-screen" class="screen menu" aria-labelledby="menu-title">
       <header class="top">
         <h1 id="menu-title" class="menu-title">ぷちはじき</h1>
-        <p class="lead">3 体のチームで戦う、2.5D アクションバトル</p>
+        <p class="lead">3 体のチームで戦う、横から見た 2D の対戦アクション</p>
       </header>
       <div class="menu-card">
         <button id="menu-cpu" class="btn btn-decide" type="button">CPU と対戦</button>
@@ -121,18 +121,19 @@
     <div id="battle-stage" class="stage">
       <canvas id="battle-canvas"></canvas>
       <p id="battle-banner" class="banner" hidden></p>
+      <p class="touch-hint">ボタン以外をタップで通常攻撃</p>
     </div>
 
     <footer class="controls">
       <div id="stick" class="stick" aria-hidden="true"><div class="stick-knob"></div></div>
-      <p class="pc-hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移動　<kbd>クリック</kbd> 通常攻撃　<kbd>E</kbd> スキル</p>
+      <p class="pc-hint"><kbd>A</kbd><kbd>D</kbd> 移動　<kbd>W</kbd>/<kbd>Space</kbd> ジャンプ（2 段）　<kbd>S</kbd> 降りる・急降下　<kbd>J</kbd>/<kbd>クリック</kbd> 通常攻撃　<kbd>E</kbd> スキル</p>
       <div class="act-buttons">
         <button id="skill-btn" class="act-btn skill" type="button">
           <span class="skill-key">E</span>
           <span class="skill-name"></span>
           <span class="skill-cd"></span>
         </button>
-        <button id="attack-btn" class="act-btn attack" type="button">攻撃</button>
+        <button id="jump-btn" class="act-btn jump" type="button">ジャンプ</button>
       </div>
     </footer>
 

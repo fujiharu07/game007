@@ -1,7 +1,8 @@
 // ぷちはじき — バトルの入力元（コントローラー）
 //
 // どの入力元も poll(state, side, dt) で、そのティックの入力を 1 つ返す。
-//   { move: { x, y }, attack: boolean, skill: boolean, aim: { x, y } | null }
+//   { move: { x, y }, jump: boolean, drop: boolean, attack: boolean, skill: boolean }
+//   jump は「押した瞬間」だけ true にする（押しっぱなしで跳びつづけない）。drop は押している間 true。
 // state は読むだけで、書き換えない。状態を進めるのは battle-sim.js の step() だけ。
 //
 // いまある入力元
@@ -13,23 +14,24 @@
 (() => {
   const P = window.PUCHI;
 
-  const neutral = () => ({ move: { x: 0, y: 0 }, attack: false, skill: false, aim: null });
+  const neutral = () => ({ move: { x: 0, y: 0 }, jump: false, drop: false, attack: false, skill: false });
 
   // ---- この端末のプレイヤー ---------------------------------------------
-  // opts.canvas: マウスで狙う・クリックで攻撃する対象
-  // opts.screenToWorld(clientX, clientY): 画面の位置を床の座標に直す（描画側が持つ）
-  // opts.stick / opts.attackButton / opts.skillButton: スマホ用の画面上の操作部品
+  // opts.surface: クリック・タップで通常攻撃を出す範囲（バトル画面全体）
+  // opts.stick / opts.jumpButton / opts.skillButton: スマホ用の画面上の操作部品
   // opts.mirror: 画面を左右反転して描いているとき true（オンライン対戦のゲスト）。
-  //   キーとスティックは「画面の向き」なので、床の座標へ直すときに左右を入れ替える
+  //   キーとスティックは「画面の向き」なので、sim の座標へ直すときに左右を入れ替える
+  //
+  // 通常攻撃は、ボタンとスティック以外の場所をクリック・タップするか、J キー。
+  // 押している間は、攻撃間隔ごとに出つづける。
   function createLocalController(opts) {
     const keys = new Set();
-    let mouseHeld = false;
-    let mousePos = null; // 最後にマウスがあった画面上の位置
-    let aimByMouse = false; // 最後に狙いを決めたのがマウスかどうか
+    const attackPointers = new Set(); // 通常攻撃のために押されている指・マウス
     let attackLatch = false; // 押してすぐ離しても、次のティックで 1 回は攻撃を出す
     let skillLatch = false;
-    let touchAttackHeld = false;
+    let jumpLatch = false;
     const stickVec = { x: 0, y: 0 };
+    let stickUp = false; // スティックを上へ倒している（倒した瞬間にジャンプ）
     const listeners = [];
 
     function on(target, type, fn, o) {
@@ -37,24 +39,27 @@
       listeners.push(() => target.removeEventListener(type, fn, o));
     }
 
-    const MOVE_KEYS = {
-      KeyW: [0, -1],
-      ArrowUp: [0, -1],
-      KeyS: [0, 1],
-      ArrowDown: [0, 1],
-      KeyA: [-1, 0],
-      ArrowLeft: [-1, 0],
-      KeyD: [1, 0],
-      ArrowRight: [1, 0],
-    };
+    const LEFT = ["KeyA", "ArrowLeft"];
+    const RIGHT = ["KeyD", "ArrowRight"];
+    const DOWN = ["KeyS", "ArrowDown"];
+    const JUMP = ["KeyW", "ArrowUp", "Space"];
+    const HELD = new Set([...LEFT, ...RIGHT, ...DOWN, "KeyJ"]);
+    const held = (codes) => codes.some((c) => keys.has(c));
+
+    // 勝敗画面のボタンなど、バトル外の操作にはキーを奪わない
+    const outside = (e) => e.target && e.target.closest && e.target.closest(".result");
 
     on(window, "keydown", (e) => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.code in MOVE_KEYS) {
+      if (e.ctrlKey || e.metaKey || e.altKey || outside(e)) return;
+      if (HELD.has(e.code)) {
         keys.add(e.code);
+        if (e.code === "KeyJ" && !e.repeat) attackLatch = true;
+        e.preventDefault();
+      } else if (JUMP.includes(e.code)) {
+        // 押しっぱなしの自動リピートでは跳ばない（2 段目は押し直す）
+        if (!e.repeat) jumpLatch = true;
         e.preventDefault();
       } else if (e.code === "KeyE") {
-        // 押しっぱなしの自動リピートでは出さない（連打は 1 回ずつ受け付け、クールダウン中は sim が無視する）
         if (!e.repeat) skillLatch = true;
         e.preventDefault();
       }
@@ -63,30 +68,28 @@
     // ほかのウィンドウへ移ったら、押しっぱなし扱いを解く（キーが離されたことに気づけないため）
     on(window, "blur", () => {
       keys.clear();
-      mouseHeld = false;
-      touchAttackHeld = false;
+      attackPointers.clear();
       stickVec.x = stickVec.y = 0;
+      stickUp = false;
     });
 
-    const canvas = opts.canvas;
-    on(canvas, "pointerdown", (e) => {
-      if (e.pointerType !== "mouse" || e.button !== 0) return;
-      mouseHeld = true;
+    // 画面のクリック・タップで通常攻撃。スティック・ボタン・勝敗画面の上では出さない
+    const surface = opts.surface;
+    const isControl = (el) => el && el.closest && el.closest(".stick, .act-btn, .result, button");
+    on(surface, "pointerdown", (e) => {
+      if (isControl(e.target)) return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      e.preventDefault();
+      attackPointers.add(e.pointerId);
       attackLatch = true;
-      mousePos = { x: e.clientX, y: e.clientY };
-      aimByMouse = true;
     });
-    on(canvas, "pointermove", (e) => {
-      if (e.pointerType !== "mouse") return;
-      mousePos = { x: e.clientX, y: e.clientY };
-      aimByMouse = true;
-    });
-    on(window, "pointerup", (e) => {
-      if (e.pointerType === "mouse" && e.button === 0) mouseHeld = false;
-    });
-    on(canvas, "contextmenu", (e) => e.preventDefault());
+    const release = (e) => attackPointers.delete(e.pointerId);
+    on(window, "pointerup", release);
+    on(window, "pointercancel", release);
+    on(surface, "contextmenu", (e) => e.preventDefault());
 
-    // スティック：触れた位置とスティックの中心との差を、そのまま移動の向きと強さにする
+    // スティック：触れた位置とスティックの中心との差を、そのまま移動の向きと強さにする。
+    // 上へ倒した瞬間にジャンプ、下へ倒している間は「降りる・急降下」
     const stick = opts.stick;
     if (stick) {
       let stickId = null;
@@ -105,91 +108,65 @@
         const dead = l < 0.15;
         stickVec.x = dead ? 0 : dx;
         stickVec.y = dead ? 0 : dy;
+        // 上に倒した瞬間だけ跳ぶ。戻してからもう一度倒すと 2 段目
+        const up = stickVec.y < -0.6;
+        if (up && !stickUp) jumpLatch = true;
+        stickUp = up || (stickUp && stickVec.y < -0.4);
         if (knob) knob.style.transform = `translate(${dx * radius * 0.55}px, ${dy * radius * 0.55}px)`;
       };
-      const release = (e) => {
+      const end = (e) => {
         if (e.pointerId !== stickId) return;
         stickId = null;
         stickVec.x = stickVec.y = 0;
+        stickUp = false;
         if (knob) knob.style.transform = "";
       };
       on(stick, "pointerdown", (e) => {
         e.preventDefault();
         stickId = e.pointerId;
         stick.setPointerCapture(e.pointerId);
-        aimByMouse = false;
         update(e);
       });
       on(stick, "pointermove", (e) => {
         if (e.pointerId === stickId) update(e);
       });
-      on(stick, "pointerup", release);
-      on(stick, "pointercancel", release);
+      on(stick, "pointerup", end);
+      on(stick, "pointercancel", end);
     }
 
-    const pressButton = (el, down, up) => {
+    const pressButton = (el, down) => {
       if (!el) return;
       on(el, "pointerdown", (e) => {
         e.preventDefault();
         el.setPointerCapture(e.pointerId);
         el.classList.add("pressed");
-        if (e.pointerType !== "mouse") aimByMouse = false;
         down();
       });
-      const end = () => {
-        el.classList.remove("pressed");
-        up();
-      };
+      const end = () => el.classList.remove("pressed");
       on(el, "pointerup", end);
       on(el, "pointercancel", end);
     };
-    pressButton(
-      opts.attackButton,
-      () => {
-        touchAttackHeld = true;
-        attackLatch = true;
-      },
-      () => (touchAttackHeld = false)
-    );
-    pressButton(
-      opts.skillButton,
-      () => (skillLatch = true),
-      () => {}
-    );
+    pressButton(opts.jumpButton, () => (jumpLatch = true));
+    pressButton(opts.skillButton, () => (skillLatch = true));
 
-    function poll(state, side) {
-      const me = state.sides[side].fighter;
+    function poll() {
       let mx = stickVec.x;
-      let my = stickVec.y;
-      for (const code of keys) {
-        mx += MOVE_KEYS[code][0];
-        my += MOVE_KEYS[code][1];
-      }
-      const l = Math.hypot(mx, my);
-      if (l > 1) {
-        mx /= l;
-        my /= l;
-      }
+      if (held(LEFT)) mx -= 1;
+      if (held(RIGHT)) mx += 1;
+      mx = Math.max(-1, Math.min(1, mx));
       if (opts.mirror) mx = -mx;
-
-      // 狙い：マウスを使っていればマウスの位置へ。そうでなければ（スマホ・キーボードだけ）相手へ自動で向ける
-      let aim = null;
-      if (me && aimByMouse && mousePos) {
-        const w = opts.screenToWorld(mousePos.x, mousePos.y);
-        aim = { x: w.x - me.x, y: w.y - me.y };
-      } else if (me) {
-        const foe = P.BattleSim.opponentOf(state, side);
-        if (foe && !foe.hidden && !foe.down) aim = { x: foe.x - me.x, y: foe.y - me.y };
-      }
+      const drop = held(DOWN) || stickVec.y > 0.6;
 
       const input = {
-        move: { x: mx, y: my },
-        attack: mouseHeld || touchAttackHeld || attackLatch,
+        move: { x: mx, y: drop ? 1 : 0 },
+        jump: jumpLatch,
+        drop,
+        attack: attackPointers.size > 0 || keys.has("KeyJ") || attackLatch,
         skill: skillLatch,
-        aim,
       };
       attackLatch = false;
       skillLatch = false;
+      jumpLatch = false;
       return input;
     }
 
@@ -202,8 +179,9 @@
   }
 
   // ---- CPU --------------------------------------------------------------
-  // 0.2〜0.35 秒ごとに「どう動くか」を決め直し、その間は同じ入力を出しつづける。
+  // 0.15〜0.3 秒ごとに「どう動くか」を決め直し、その間は同じ入力を出しつづける。
   // 判断の間があるので、人が反応できる程度の強さになる。
+  // ステージの外へ出たら、何よりも先に戻ることを考える（ジャンプ・2 段ジャンプ・技で戻る）。
   // 乱数は自前（seed つき）にして、sim の決定性をこわさないようにしている。
   function createCpuController(opts = {}) {
     let seed = (opts.seed >>> 0) || 1;
@@ -217,95 +195,115 @@
       return seed / 4294967296;
     };
     const aggression = opts.aggression ?? 0.8; // 届く距離にいるとき攻撃する確率
-    const skillChance = opts.skillChance ?? 0.55; // スキルの条件がそろったとき使う確率
-    const aimError = opts.aimError ?? 0.16; // 狙いのぶれ（ラジアン）
+    const skillChance = opts.skillChance ?? 0.5; // スキルの条件がそろったとき使う確率
 
     let thinkT = 0;
     let plan = neutral();
-    let strafe = 1;
-    let strafeT = 0;
+    let jumpCool = 0; // 続けざまにジャンプを押さないための間
 
-    // 通常攻撃の種類ごとの、居たい距離
-    const PREFERRED = { melee: 28, multi: 30, shot: 175, lob: 150, beam: 120 };
+    // 通常攻撃の種類ごとの、居たい横の距離
+    const PREFERRED = { melee: 30, multi: 32, shot: 170, lob: 140, beam: 110 };
 
     function think(state, side, me, foe) {
       const S = P.BattleSim;
+      const M = S.STAGE.main;
       const ch = P.findCharacter(me.id);
       const st = ch.stats;
       const dx = foe.x - me.x;
-      const dy = foe.y - me.y;
-      const dist = Math.hypot(dx, dy) || 1;
-      const ux = dx / dist;
-      const uy = dy / dist;
+      const dy = foe.y - me.y; // 正なら相手が下
+      const adx = Math.abs(dx);
+      const toFoe = dx < 0 ? -1 : 1;
+      const out = neutral();
 
-      // 横歩きの向きは、判断 3〜8 回ぶんごとに変える
-      strafeT -= 1;
-      if (strafeT <= 0) {
-        strafe = rand() < 0.5 ? -1 : 1;
-        strafeT = 3 + Math.floor(rand() * 6);
+      // ---- 場外から戻る ----
+      const offStage = me.x < M.x0 - 4 || me.x > M.x1 + 4 || me.y > M.y + 4;
+      if (offStage && !me.grounded) {
+        const toCenter = me.x < 0 ? 1 : -1;
+        out.move.x = toCenter;
+        // 落ちはじめたか、島の上面より下にいるなら跳ぶ
+        if (me.vy > -60 || me.y > M.y - 20) {
+          if (me.jumps > 0 && jumpCool <= 0) {
+            out.jump = true;
+            jumpCool = 0.25;
+          } else if (me.skillCd <= 0 && me.jumps <= 0 && me.vy > 0) {
+            // 空中ジャンプを使い切ったら、横へ飛べる技で島へ戻る（突進・かげわたり）
+            if (ch.skill.type === "dash" && me.dir === toCenter) out.skill = true;
+            if (ch.skill.type === "shade" && !foe.down) out.skill = true;
+          }
+        }
+        plan = out;
+        return;
       }
 
+      // ---- 地上・足場での立ち回り ----
       const melee = ch.normal.type === "melee" || ch.normal.type === "multi";
       const pref = PREFERRED[ch.normal.type] ?? 100;
-      let radial = 0;
-      if (dist > pref + 20) radial = 1;
-      else if (dist < pref - 30) radial = -1;
-      const sideways = melee ? 0.25 : 0.7;
-      let mx = ux * radial + -uy * strafe * sideways;
-      let my = uy * radial + ux * strafe * sideways;
+      let mx = 0;
+      // 相手が場外にいるときは、追いかけて落ちないよう島の中で待つ
+      const foeOff = foe.x < M.x0 || foe.x > M.x1 || foe.y > M.y + 4;
+      if (foeOff || foe.hidden) {
+        mx = me.x > 0 ? -0.6 : 0.6;
+        if (Math.abs(me.x) < 120) mx = 0;
+      } else if (adx > pref + 20) mx = toFoe;
+      else if (adx < pref - 30 && !melee) mx = -toFoe;
 
-      // 相手が消えている（かげわたり）ときは、その場から大きく動いて背後を取らせない
-      if (foe.hidden) {
-        mx = -uy * strafe;
-        my = ux * strafe;
+      // 島の端から落ちないように
+      if (me.grounded && me.y === M.y) {
+        if (me.x < M.x0 + 30 && mx < 0) mx = 0.4;
+        if (me.x > M.x1 - 30 && mx > 0) mx = -0.4;
       }
 
-      // 壁ぎわに追いつめられないよう、中央寄りへ戻る
-      const k = (me.x * me.x) / (S.ARENA.rx * S.ARENA.rx) + (me.y * me.y) / (S.ARENA.ry * S.ARENA.ry);
-      if (k > 0.55) {
-        mx -= (me.x / S.ARENA.rx) * 1.2;
-        my -= (me.y / S.ARENA.ry) * 1.2;
-      }
-      const ml = Math.hypot(mx, my);
-      if (ml > 1) {
-        mx /= ml;
-        my /= ml;
-      }
-
-      const reach = st.attackRange + S.BODY_R;
-      const canHit = !foe.hidden && dist <= reach * (melee ? 1.05 : 0.95);
-      const attack = canHit && rand() < aggression;
-
-      let skill = false;
-      if (me.skillCd <= 0 && !foe.hidden && rand() < skillChance) {
-        switch (ch.skill.type) {
-          case "dash":
-            skill = dist < ch.skill.params.speed * ch.skill.params.time * 0.9;
-            break;
-          case "ring":
-            skill = dist < ch.skill.params.radius + S.BODY_R;
-            break;
-          case "vine":
-            skill = dist < ch.skill.params.length * 0.9;
-            break;
-          case "spread":
-            skill = dist < ch.skill.params.range * 0.8;
-            break;
-          case "shade":
-            skill = dist < 280;
-            break;
+      // 高さを合わせる：相手が上なら跳ぶ、下の床にいれば足場から降りる
+      if (!foeOff && !foe.hidden) {
+        if (dy < -60 && adx < 160 && jumpCool <= 0 && (me.grounded || (me.jumps > 0 && me.vy > 0))) {
+          out.jump = true;
+          jumpCool = 0.35;
+        } else if (dy > 40 && me.grounded && me.y < M.y && adx < 200) {
+          out.drop = true;
+        } else if (me.grounded && rand() < 0.04 && jumpCool <= 0) {
+          out.jump = true; // ときどき跳んで、動きを読まれにくくする
+          jumpCool = 0.5;
         }
       }
 
-      const err = (rand() * 2 - 1) * aimError;
-      const c = Math.cos(err);
-      const s = Math.sin(err);
-      plan = {
-        move: { x: mx, y: my },
-        attack,
-        skill,
-        aim: { x: ux * c - uy * s, y: ux * s + uy * c },
-      };
+      // 攻撃：相手のいる向きを向き、届く高さ・距離なら出す。向きを変えるため、少しだけ相手へ歩く
+      const reach = st.attackRange + S.BODY_W / 2 + 6;
+      const lowEnough = Math.abs(dy) < (ch.normal.type === "lob" ? 30 : 34);
+      const canHit = !foe.hidden && !foe.down && lowEnough && adx <= reach * (melee ? 1.05 : 0.95);
+      if (canHit && rand() < aggression) {
+        out.attack = true;
+        if (me.dir !== toFoe) mx = toFoe * 0.3;
+      }
+
+      // スキル
+      if (me.skillCd <= 0 && !foe.hidden && !foe.down && !foeOff && rand() < skillChance) {
+        const p = ch.skill.params;
+        let use = false;
+        switch (ch.skill.type) {
+          case "dash":
+            use = Math.abs(dy) < 30 && adx < p.speed * p.time * 0.9;
+            break;
+          case "ring":
+            use = Math.hypot(dx, dy) < p.radius + 10;
+            break;
+          case "vine":
+            use = Math.abs(dy) < 20 && adx < p.length * 0.9;
+            break;
+          case "spread":
+            use = Math.abs(dy) < 120 && adx < p.range * 0.8;
+            break;
+          case "shade":
+            use = adx < 280;
+            break;
+        }
+        if (use) {
+          out.skill = true;
+          if (me.dir !== toFoe && ch.skill.type !== "ring" && ch.skill.type !== "shade") mx = toFoe * 0.3;
+        }
+      }
+
+      out.move.x = Math.max(-1, Math.min(1, mx));
+      plan = out;
     }
 
     function poll(state, side, dt) {
@@ -315,14 +313,18 @@
         thinkT = 0.3; // 開始直後は少し様子を見る
         return neutral();
       }
+      jumpCool = Math.max(0, jumpCool - dt);
       thinkT -= dt;
       if (thinkT <= 0) {
-        thinkT = 0.2 + rand() * 0.15;
+        // 場外にいるときは、判断を早くする（戻りそこねないように）
+        const S = P.BattleSim;
+        const off = !me.grounded && (me.x < S.STAGE.main.x0 || me.x > S.STAGE.main.x1 || me.y > 0);
+        thinkT = off ? 0.08 : 0.15 + rand() * 0.15;
         think(state, side, me, foe);
       }
       const out = plan;
-      // スキルは決めたときの 1 回だけ押す
-      plan = { ...plan, skill: false };
+      // ジャンプとスキルは決めたときの 1 回だけ押す
+      plan = { ...plan, jump: false, skill: false };
       return out;
     }
 
@@ -331,9 +333,8 @@
 
   // ---- ネット越しの相手 ---------------------------------------------------
   // 相手の端末は自分のティック番号（n）つきで、1 ティックごとに入力を送ってくる。
-  // ここでは「最後に届いた入力」を返す。ただし、攻撃・スキルの押した瞬間は、
+  // ここでは「最後に届いた入力」を返す。ただし、ジャンプ・攻撃・スキルの押した瞬間は、
   // 2 つの入力がこちらの 1 ティックのあいだに続けて届いても消えないよう、次に poll されるまで覚えておく。
-  // 狙い（aim）は送る側が自分の画面を見て決めたものを、そのまま使う。
   // 相手のタブが裏に回ると入力が届かなくなるので、しばらく届かなければ手を離したものとして扱う。
   const REMOTE_STALE_MS = 300;
   function createRemoteController() {
@@ -342,6 +343,7 @@
     let lastN = -1;
     let pendingAttack = false;
     let pendingSkill = false;
+    let pendingJump = false;
 
     return {
       // n: 相手のティック番号。古いもの・同じものは捨てる
@@ -352,13 +354,21 @@
         lastAt = performance.now();
         if (input.attack) pendingAttack = true;
         if (input.skill) pendingSkill = true;
+        if (input.jump) pendingJump = true;
       },
       poll() {
         if (performance.now() - lastAt > REMOTE_STALE_MS) last = neutral();
         // 形の不正は sim の sanitize がそろえる（不正対策ではなく、壊れた値で止まらないためのもの）
-        const out = { move: last.move, aim: last.aim, attack: !!last.attack || pendingAttack, skill: pendingSkill };
+        const out = {
+          move: last.move,
+          drop: !!last.drop,
+          jump: pendingJump,
+          attack: !!last.attack || pendingAttack,
+          skill: pendingSkill,
+        };
         pendingAttack = false;
         pendingSkill = false;
+        pendingJump = false;
         return out;
       },
       dispose() {},

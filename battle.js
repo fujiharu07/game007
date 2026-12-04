@@ -11,6 +11,7 @@
 //   host  … この端末で sim を回す。相手の入力はネットから届く。状態のスナップショットを相手へ配る
 //   guest … 自分の入力をティック番号つきで送り、届いたスナップショットを補間して描くだけ
 // 描画・HUD は「自分の側（b.me）」から見た形にする。ゲストは side 1 なので、左右を反転して自分を左に置く。
+// 画面は横から見た 2D。場外の線（S.BLAST）の四角を、そのまま画面に収めて描く。
 "use strict";
 
 (() => {
@@ -20,8 +21,8 @@
 
   const MAX_FRAME = 0.25; // 1 フレームで進める時間の上限（タブ復帰などで経過時間が跳ねたとき）
   const MAX_STEPS = 30; // 1 フレームで回すティックの上限
-  const CHAR_SIZE = 42; // キャラの描画上の幅（論理 px）
-  const MIN_CHAR_PX = 30; // スマホでも小さくなりすぎないように、画面上の最小の幅
+  const CHAR_SIZE = 46; // キャラの描画上の幅（論理 px）
+  const MIN_CHAR_PX = 32; // スマホでも小さくなりすぎないように、画面上の最小の幅
   const SIDE_COLOR = ["#5fd4ff", "#ff5f6d"]; // [自分, 相手]
   const SNAP_EVERY = 2; // ホストは 2 ティックごと（30Hz）にスナップショットを配る
   const INTERP_DELAY = 6; // ゲストは、届いた最新より 6 ティック（0.1 秒）前を描く。その間を補間でつなぐ
@@ -35,13 +36,13 @@
   const bannerEl = $("battle-banner");
   const resultEl = $("battle-result");
   const stickEl = $("stick");
-  const attackBtn = $("attack-btn");
+  const jumpBtn = $("jump-btn");
   const skillBtn = $("skill-btn");
   const hudEls = [$("hud-0"), $("hud-1")];
 
-  // 画面への写し方。床の (x, y) を、横はそのまま、縦は tilt 倍に潰して斜め見下ろしに見せる
-  const view = { s: 1, ox: 0, oy: 0, tilt: 0.55, w: 0, h: 0, dpr: 1, charScale: 1, flip: false };
-  let floorCache = null;
+  // 画面への写し方。sim の (x, y) を s 倍して (ox, oy) だけずらす。flip はゲストの左右反転
+  const view = { s: 1, ox: 0, oy: 0, w: 0, h: 0, dpr: 1, charScale: 1, flip: false };
+  let bgCache = null;
   let b = null; // 実行中のバトル
 
   // ---- 開始・終了 -------------------------------------------------------
@@ -75,10 +76,9 @@
     view.flip = me === 1;
 
     const local = createLocalController({
-      canvas,
-      screenToWorld,
+      surface: screenEl,
       stick: stickEl,
-      attackButton: attackBtn,
+      jumpButton: jumpBtn,
       skillButton: skillBtn,
       mirror: view.flip,
     });
@@ -217,7 +217,6 @@
   function guestTick(elapsed) {
     let steps = 0;
     while (b.acc >= S.TICK && steps < MAX_STEPS) {
-      // 狙い（aim）は、この端末に見えている状態をもとにここで決めて送る
       const inp = b.local.poll(b.state, b.me, S.TICK);
       b.seq++;
       b.opts.send({ t: "in", n: b.seq, i: JSON.parse(JSON.stringify(inp, roundNum)) });
@@ -254,19 +253,19 @@
   }
 
   // 2 つのスナップショットのあいだを補間した、描画用の状態を作る（位置と時刻だけ。ほかは古い方のまま）
+  // 交代・復帰・瞬間移動（かげわたり）をまたぐときは、位置が跳ぶので補間しない
   function lerpState(a, c, u) {
     const mix = (p, q) => p + (q - p) * u;
     const sides = a.sides.map((sa, i) => {
       const fa = sa.fighter;
       const fc = c.sides[i] && c.sides[i].fighter;
-      // 交代・瞬間移動（かげわたり）をまたぐときは補間しない
       if (!fa || !fc || fa.id !== fc.id || fa.mi !== fc.mi || Math.hypot(fc.x - fa.x, fc.y - fa.y) > 60) return sa;
       return { ...sa, fighter: { ...fa, x: mix(fa.x, fc.x), y: mix(fa.y, fc.y) } };
     });
     const byId = new Map(c.projectiles.map((p) => [p.id, p]));
     const projectiles = a.projectiles.map((p) => {
       const q = byId.get(p.id);
-      return q ? { ...p, x: mix(p.x, q.x), y: mix(p.y, q.y), z: mix(p.z || 0, q.z || 0) } : p;
+      return q ? { ...p, x: mix(p.x, q.x), y: mix(p.y, q.y) } : p;
     });
     return { ...a, time: mix(a.time, c.time), sides, projectiles };
   }
@@ -302,36 +301,58 @@
       case "hit": {
         const by = st.sides[e.by] && st.sides[e.by].fighter;
         const color = by ? P.findCharacter(by.id).color : "#fff";
-        burst(e.x, e.y, 22, color, 10, 120);
-        b.shake = Math.max(b.shake, e.crystalsAfter < e.crystalsBefore ? 7 : 3);
+        burst(e.x, e.y, color, 10, 160);
+        // 強く飛ばされるほど大きく揺らす
+        b.shake = Math.max(b.shake, e.crystalsAfter < e.crystalsBefore ? 7 : 3, Math.min(12, (e.power || 0) / 70));
         if (e.crystalsAfter < e.crystalsBefore) {
-          burst(e.x, e.y, 30, "#9fe8ff", 8, 160, "shard");
-          floatText(e.x, e.y, 64, `-${e.crystalsBefore - e.crystalsAfter}`, "#9fe8ff", true);
+          burst(e.x, e.y, "#9fe8ff", 8, 200, "shard", 120);
+          floatText(e.x, e.y - 40, `-${e.crystalsBefore - e.crystalsAfter}`, "#9fe8ff", true);
         }
         break;
       }
       case "skill": {
         const ch = P.findCharacter(e.id);
-        floatText(e.x, e.y, 78, `${ch.skill.name}！`, "#ffffff", false, ch.accent);
-        burst(e.x, e.y, 10, ch.color, 14, 90);
+        floatText(e.x, e.y - 70, `${ch.skill.name}！`, "#ffffff", false, ch.accent);
+        burst(e.x, e.y - 20, ch.color, 14, 120);
         break;
       }
       case "appear":
-        burst(e.x, e.y, 16, "#9a6be0", 16, 110);
+        burst(e.x, e.y - 20, "#9a6be0", 16, 140);
         break;
       case "land":
-        burst(e.x, e.y, 2, "#c79a5a", 8, 70);
+        burst(e.x, e.y, "#c79a5a", 8, 110, "spark", 80);
+        break;
+      case "jump":
+        if (e.air) burst(e.x, e.y, "rgba(255,255,255,0.8)", 6, 70);
+        else burst(e.x, e.y, "#d8c8a8", 5, 60, "spark", 40);
+        break;
+      case "ringout": {
+        // 出た端から内側へ向かう閃光と、「場外！」の文字
+        const B = S.BLAST;
+        let angle;
+        if (e.x <= B.left + 1 || e.x >= B.right - 1) angle = sd(e.x < 0 ? 1 : -1) > 0 ? 0 : Math.PI;
+        else angle = e.y < 0 ? Math.PI / 2 : -Math.PI / 2;
+        const color = sideColor(e.side) + "cc";
+        b.fx.push({ kind: "flash", x: e.x, y: e.y, vx: 0, vy: 0, g: 0, t: 0, life: 0.6, color, angle });
+        burst(e.x, e.y, "#9fe8ff", 18, 260, "shard");
+        floatText(e.x, e.y, `場外！ -${e.crystalsBefore - e.crystalsAfter}`, "#ffffff", true, sideColor(e.side));
+        b.shake = 14;
+        break;
+      }
+      case "respawn":
+        burst(e.x, e.y - 20, "#ffffff", 16, 120);
         break;
       case "ko":
-        burst(e.x, e.y, 24, "#ffffff", 26, 200);
-        burst(e.x, e.y, 24, "#9fe8ff", 14, 220, "shard");
+        burst(e.x, e.y - 20, "#ffffff", 26, 260);
+        burst(e.x, e.y - 20, "#9fe8ff", 14, 280, "shard");
         b.shake = 12;
         break;
     }
   }
 
   // ---- 見た目だけの粒子・文字 ----------------------------------------------
-  function burst(x, y, z, color, n, speed, shape = "spark") {
+  // 座標は sim と同じ（x 右・y 下）。粒子には重力をかけ、文字はふわっと上がって消える
+  function burst(x, y, color, n, speed, shape = "spark", up = 0) {
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2;
       const sp = speed * (0.4 + Math.random() * 0.6);
@@ -339,55 +360,50 @@
         kind: shape,
         x,
         y,
-        z,
         vx: Math.cos(a) * sp,
-        vy: Math.sin(a) * sp * 0.7,
-        vz: 60 + Math.random() * 120,
+        vy: Math.sin(a) * sp - up,
+        g: 600,
         t: 0,
         life: 0.35 + Math.random() * 0.3,
         color,
         size: shape === "shard" ? 5 : 3 + Math.random() * 2,
-        rot: Math.random() * 6,
       });
     }
   }
 
-  function floatText(x, y, z, text, color, big = false, outline = "rgba(20, 20, 40, 0.85)") {
-    b.fx.push({ kind: "text", x, y, z, vx: 0, vy: 0, vz: 40, t: 0, life: big ? 0.8 : 1.1, color, text, big, outline });
+  function floatText(x, y, text, color, big = false, outline = "rgba(20, 20, 40, 0.85)") {
+    b.fx.push({ kind: "text", x, y, vx: 0, vy: -40, g: 0, t: 0, life: big ? 0.9 : 1.1, color, text, big, outline });
   }
 
   function updateFx(dt) {
     for (const p of b.fx) {
       p.t += dt;
+      p.vy += p.g * dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      p.z += p.vz * dt;
-      if (p.kind !== "text") {
-        p.vz -= 420 * dt;
-        if (p.z < 0) {
-          p.z = 0;
-          p.vz *= -0.3;
-          p.vx *= 0.6;
-          p.vy *= 0.6;
-        }
-      }
     }
     b.fx = b.fx.filter((p) => p.t < p.life);
     b.shake = Math.max(0, b.shake - dt * 40);
 
-    // 突進の炎の尾と、かげわたり中の煙は、技の最中ずっと出しつづける
+    // 突進の炎の尾、かげわたり中の煙、吹っ飛び中の煙は、そのあいだずっと出しつづける
     for (const side of b.state.sides) {
       const f = side.fighter;
-      if (!f || !f.action) continue;
-      if (f.action.kind === "dash" && Math.random() < 0.9) {
-        b.fx.push({ kind: "spark", x: f.x, y: f.y, z: 8 + Math.random() * 20, vx: 0, vy: 0, vz: 30, t: 0, life: 0.35, color: Math.random() < 0.5 ? "#ffb347" : "#ff5a1f", size: 5 + Math.random() * 4, rot: 0 });
-      } else if (f.action.kind === "shade" && f.hidden && Math.random() < 0.5) {
-        b.fx.push({ kind: "spark", x: f.x + (Math.random() - 0.5) * 20, y: f.y, z: 4, vx: 0, vy: 0, vz: 25, t: 0, life: 0.5, color: "rgba(80, 50, 140, 0.8)", size: 6, rot: 0 });
+      if (!f || f.down) continue;
+      const a = f.action;
+      const mid = f.y - S.BODY_H / 2;
+      if (a && a.kind === "dash" && Math.random() < 0.9) {
+        b.fx.push({ kind: "spark", x: f.x - a.dir * 10, y: mid + (Math.random() - 0.5) * 24, vx: -a.dir * 40, vy: -20, g: 0, t: 0, life: 0.35, color: Math.random() < 0.5 ? "#ffb347" : "#ff5a1f", size: 5 + Math.random() * 4 });
+      } else if (a && a.kind === "shade" && f.hidden && Math.random() < 0.5) {
+        b.fx.push({ kind: "spark", x: f.x + (Math.random() - 0.5) * 24, y: mid + (Math.random() - 0.5) * 20, vx: 0, vy: -25, g: 0, t: 0, life: 0.5, color: "rgba(80, 50, 140, 0.8)", size: 6 });
+      }
+      if (f.stunT > 0 && Math.hypot(f.vx, f.vy) > 380 && Math.random() < 0.8) {
+        b.fx.push({ kind: "smoke", x: f.x, y: mid, vx: 0, vy: 0, g: 0, t: 0, life: 0.45, color: "rgba(255, 255, 255, 0.7)", size: 7 + Math.random() * 4 });
       }
     }
   }
 
   // ---- 座標変換 ---------------------------------------------------------
+  // 場外の線（S.BLAST の四角）を、そのまま画面いっぱいに収める。四角の外は暗く塗る
   function resize() {
     const r = stage.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0) return;
@@ -397,32 +413,20 @@
     canvas.width = Math.round(r.width * view.dpr);
     canvas.height = Math.round(r.height * view.dpr);
 
-    const { rx, ry } = S.ARENA;
-    const headroom = 74; // 奥の端に立ったキャラの頭が切れない余白
-    const rim = 18; // アリーナの側面の厚み
-    // 縦長の画面では少し真上寄りから見下ろして、縦の空きを使う
-    const fitW = (r.width - 12) / (2 * rx);
-    view.tilt = Math.max(0.55, Math.min(0.9, ((r.height / fitW) - headroom - rim) / (2 * ry)));
-    const fitH = (r.height - 8) / (2 * ry * view.tilt + headroom + rim);
-    view.s = Math.min(fitW, fitH, 1.8);
-    const total = (2 * ry * view.tilt + headroom + rim) * view.s;
-    view.ox = r.width / 2;
-    view.oy = (r.height - total) / 2 + (headroom + ry * view.tilt) * view.s;
+    const B = S.BLAST;
+    const bw = B.right - B.left;
+    const bh = B.bottom - B.top;
+    view.s = Math.min(r.width / bw, r.height / bh);
+    view.ox = r.width / 2 - ((B.left + B.right) / 2) * view.s;
+    view.oy = r.height / 2 - ((B.top + B.bottom) / 2) * view.s;
     view.charScale = Math.max(1, MIN_CHAR_PX / (CHAR_SIZE * view.s));
-    floorCache = null;
+    bgCache = null;
   }
 
+  // ゲストは左右を反転して描く（自分を左に置く）。上下はそのまま
   const sx = (x) => view.ox + (view.flip ? -x : x) * view.s;
-  const sy = (y, z = 0) => view.oy + (y * view.tilt - z) * view.s;
-
-  function screenToWorld(clientX, clientY) {
-    const r = canvas.getBoundingClientRect();
-    const x = (clientX - r.left - view.ox) / view.s;
-    return {
-      x: view.flip ? -x : x,
-      y: (clientY - r.top - view.oy) / (view.s * view.tilt),
-    };
-  }
+  const sy = (y) => view.oy + y * view.s;
+  const sd = (dir) => (view.flip ? -dir : dir); // sim の左右の向き → 画面の左右の向き
 
   // ---- 描画 -------------------------------------------------------------
   function render(t) {
@@ -431,154 +435,221 @@
     ctx.clearRect(0, 0, view.w, view.h);
     if (b.shake > 0) ctx.translate((Math.random() - 0.5) * b.shake, (Math.random() - 0.5) * b.shake);
 
-    if (!floorCache) floorCache = buildFloor();
-    ctx.drawImage(floorCache, 0, 0, view.w, view.h);
+    if (!bgCache) bgCache = buildBackground();
+    ctx.drawImage(bgCache, 0, 0, view.w, view.h);
 
-    // 床に貼りつくもの（ツタ・渦・弾の影・着地点）は、キャラより先に描く
     for (const z of st.zones) drawVine(z, t);
-    for (const side of st.sides) drawFloorAction(side.fighter);
-    for (const pr of st.projectiles) drawProjectileShadow(pr);
-
-    // 立っているもの（キャラ・弾）は、奥（y が小さい）から手前へ順に描く
-    const items = [];
-    for (const side of st.sides) if (side.fighter) items.push({ y: side.fighter.y, draw: () => drawFighter(side.fighter, t) });
-    for (const pr of st.projectiles) items.push({ y: pr.y, draw: () => drawProjectile(pr, t) });
-    for (const p of b.fx) items.push({ y: p.y + 0.5, draw: () => drawFx(p) });
-    items.sort((a, c) => a.y - c.y);
-    for (const it of items) it.draw();
+    for (const side of st.sides) drawShadow(side.fighter);
+    for (const side of st.sides) drawRing(side.fighter);
+    for (const side of st.sides) if (side.fighter) drawFighter(side.fighter, t);
+    for (const pr of st.projectiles) drawProjectile(pr, t);
+    for (const p of b.fx) drawFx(p);
   }
 
-  // 床は形が変わらないので、画面の大きさが変わったときだけ描き直してとっておく
-  function buildFloor() {
+  // 背景とステージは形が変わらないので、画面の大きさが変わったときだけ描き直してとっておく
+  function buildBackground() {
     const c = document.createElement("canvas");
     c.width = canvas.width;
     c.height = canvas.height;
     const g = c.getContext("2d");
     g.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
-    const { rx, ry } = S.ARENA;
-    const ex = rx * view.s;
-    const ey = ry * view.tilt * view.s;
-    const rim = 18 * view.s;
+    const B = S.BLAST;
+    const L = Math.min(sx(B.left), sx(B.right));
+    const R = Math.max(sx(B.left), sx(B.right));
+    const T = sy(B.top);
+    const Bo = sy(B.bottom);
 
-    // 背景
-    const bg = g.createLinearGradient(0, 0, 0, view.h);
-    bg.addColorStop(0, "#1a2140");
-    bg.addColorStop(1, "#2a2346");
-    g.fillStyle = bg;
+    // 場外の線の外側（画面の余白）
+    g.fillStyle = "#10142a";
     g.fillRect(0, 0, view.w, view.h);
 
-    // アリーナの側面（厚み）：下にずらした楕円と、そのあいだの帯
-    g.fillStyle = "#4a3a5e";
-    g.beginPath();
-    g.ellipse(view.ox, view.oy + rim, ex, ey, 0, 0, Math.PI * 2);
-    g.fill();
-    g.fillRect(view.ox - ex, view.oy, ex * 2, rim);
-    const side = g.createLinearGradient(0, view.oy, 0, view.oy + ey + rim);
-    side.addColorStop(0, "rgba(0,0,0,0)");
-    side.addColorStop(1, "rgba(0,0,0,0.35)");
-    g.fillStyle = side;
-    g.beginPath();
-    g.ellipse(view.ox, view.oy + rim, ex, ey, 0, 0, Math.PI);
-    g.fill();
+    // 空：夕方の空のグラデーション
+    const sky = g.createLinearGradient(0, T, 0, Bo);
+    sky.addColorStop(0, "#2b2f66");
+    sky.addColorStop(0.55, "#5a5aa0");
+    sky.addColorStop(0.8, "#e59a8c");
+    sky.addColorStop(1, "#f4c48a");
+    g.fillStyle = sky;
+    g.fillRect(L, T, R - L, Bo - T);
 
-    // 上面：中央が明るい芝のような床
-    const top = g.createRadialGradient(view.ox, view.oy - ey * 0.3, ex * 0.1, view.ox, view.oy, ex);
-    top.addColorStop(0, "#8fd19e");
-    top.addColorStop(1, "#4f9a73");
-    g.fillStyle = top;
-    g.beginPath();
-    g.ellipse(view.ox, view.oy, ex, ey, 0, 0, Math.PI * 2);
-    g.fill();
-
-    // 斜めのグリッド（床の上で 45 度に引いた線を、そのまま斜め見下ろしに写す）
     g.save();
     g.beginPath();
-    g.ellipse(view.ox, view.oy, ex, ey, 0, 0, Math.PI * 2);
+    g.rect(L, T, R - L, Bo - T);
     g.clip();
-    g.strokeStyle = "rgba(255,255,255,0.13)";
-    g.lineWidth = 1;
-    const span = rx + ry;
-    for (let k = -span; k <= span; k += 50) {
-      for (const sgn of [1, -1]) {
-        g.beginPath();
-        g.moveTo(sx(-span + k), sy(-span * sgn));
-        g.lineTo(sx(span + k), sy(span * sgn));
-        g.stroke();
-      }
+
+    // 星
+    g.fillStyle = "rgba(255,255,255,0.7)";
+    for (let i = 0; i < 40; i++) {
+      const x = B.left + ((i * 97) % (B.right - B.left));
+      const y = B.top + ((i * 53) % 260);
+      g.fillRect(sx(x), sy(y), 1.5, 1.5);
     }
-    // 中央の円と出撃位置の印
-    g.strokeStyle = "rgba(255,255,255,0.35)";
-    g.lineWidth = 2;
-    g.beginPath();
-    g.ellipse(view.ox, view.oy, 50 * view.s, 50 * view.tilt * view.s, 0, 0, Math.PI * 2);
-    g.stroke();
-    for (let s = 0; s < 2; s++) {
-      g.strokeStyle = sideColor(s) + "88";
+    // 遠くの丘（2 段）
+    const hills = (base, amp, color, k) => {
+      g.fillStyle = color;
       g.beginPath();
-      g.ellipse(sx(s === 0 ? -170 : 170), sy(0), 26 * view.s, 26 * view.tilt * view.s, 0, 0, Math.PI * 2);
+      // 左右反転（ゲスト）でも崩れないよう、始点と終点も sx で写す
+      g.moveTo(sx(B.left), Bo);
+      for (let x = B.left; x <= B.right; x += 20) g.lineTo(sx(x), sy(base - amp * (0.5 + 0.5 * Math.sin(x * k + base))));
+      g.lineTo(sx(B.right), Bo);
+      g.closePath();
+      g.fill();
+    };
+    hills(150, 90, "rgba(70, 60, 120, 0.55)", 0.011);
+    hills(220, 70, "rgba(50, 45, 95, 0.75)", 0.017);
+    // 雲
+    g.fillStyle = "rgba(255, 255, 255, 0.18)";
+    for (const [x, y, w] of [[-330, -300, 90], [210, -340, 120], [-60, -380, 70], [360, -150, 80], [-400, -120, 60]]) {
+      g.beginPath();
+      g.ellipse(sx(x), sy(y), w * view.s, w * 0.28 * view.s, 0, 0, Math.PI * 2);
+      g.ellipse(sx(x + w * 0.35), sy(y - w * 0.15), w * 0.5 * view.s, w * 0.25 * view.s, 0, 0, Math.PI * 2);
+      g.fill();
+    }
+
+    // 中央の島：草の上面と、下へすぼまる岩の体
+    const m = S.STAGE.main;
+    const x0 = Math.min(sx(m.x0), sx(m.x1));
+    const x1 = Math.max(sx(m.x0), sx(m.x1));
+    const top = sy(m.y);
+    const bot = sy(m.bottom);
+    const rock = g.createLinearGradient(0, top, 0, bot + 60 * view.s);
+    rock.addColorStop(0, "#7a5a44");
+    rock.addColorStop(1, "#3a2a2a");
+    g.fillStyle = rock;
+    g.beginPath();
+    g.moveTo(x0, top);
+    g.lineTo(x1, top);
+    g.lineTo(x1, bot);
+    g.quadraticCurveTo((x0 + x1) / 2 + 40 * view.s, bot + 110 * view.s, (x0 + x1) / 2, bot + 120 * view.s);
+    g.quadraticCurveTo((x0 + x1) / 2 - 50 * view.s, bot + 100 * view.s, x0, bot);
+    g.closePath();
+    g.fill();
+    // 岩の筋
+    g.strokeStyle = "rgba(0,0,0,0.18)";
+    g.lineWidth = Math.max(1, 2 * view.s);
+    for (let i = 1; i < 4; i++) {
+      g.beginPath();
+      g.moveTo(x0 + (x1 - x0) * (i / 4), top + 14 * view.s);
+      g.lineTo(x0 + (x1 - x0) * (i / 4) + 10 * view.s, bot + (30 - i * 6) * view.s);
       g.stroke();
+    }
+    // 草
+    g.fillStyle = "#6fcf6a";
+    g.fillRect(x0, top, x1 - x0, 12 * view.s);
+    g.fillStyle = "#4fae55";
+    g.fillRect(x0, top + 9 * view.s, x1 - x0, 5 * view.s);
+    g.fillStyle = "#a8ef8e";
+    g.fillRect(x0, top, x1 - x0, 3 * view.s);
+    // 出撃位置の印
+    for (let s = 0; s < 2; s++) {
+      g.fillStyle = sideColor(s) + "aa";
+      const px = sx(s === 0 ? -150 : 150);
+      g.fillRect(px - 14 * view.s, top + 1, 28 * view.s, 3 * view.s);
+    }
+
+    // 浮き足場：雲の上の木の板（下からすり抜けられるので、薄く見せる）
+    for (const p of S.STAGE.plats) {
+      const a = Math.min(sx(p.x0), sx(p.x1));
+      const z = Math.max(sx(p.x0), sx(p.x1));
+      const y = sy(p.y);
+      g.fillStyle = "rgba(255,255,255,0.35)";
+      g.beginPath();
+      g.ellipse((a + z) / 2, y + 12 * view.s, (z - a) / 2 + 6 * view.s, 10 * view.s, 0, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = "#c98f55";
+      g.fillRect(a, y, z - a, 7 * view.s);
+      g.fillStyle = "#f0c07e";
+      g.fillRect(a, y, z - a, 2.5 * view.s);
+      g.fillStyle = "rgba(90, 50, 20, 0.5)";
+      for (let k = 1; k < 4; k++) g.fillRect(a + ((z - a) * k) / 4, y + 2, 1.5, 5 * view.s);
     }
     g.restore();
 
-    // ふち
-    g.strokeStyle = "rgba(255,255,255,0.55)";
-    g.lineWidth = 3;
-    g.beginPath();
-    g.ellipse(view.ox, view.oy, ex, ey, 0, 0, Math.PI * 2);
-    g.stroke();
+    // 場外の線：四角のふちを赤い点線で示す
+    g.strokeStyle = "rgba(255, 95, 109, 0.55)";
+    g.lineWidth = 2;
+    g.setLineDash([8, 6]);
+    g.strokeRect(L + 1, T + 1, R - L - 2, Bo - T - 2);
+    g.setLineDash([]);
     return c;
   }
 
-  function ellipseAt(x, y, rw, rh = rw) {
+  // キャラの真下の面に、高さに応じて小さくなる影を落とす
+  function drawShadow(f) {
+    if (!f || f.down || f.hidden || f.gone) return;
+    const gy = S.groundBelow(f.x, f.y);
+    if (gy === f.y && !f.grounded) return; // 真下に面がない
+    const h = gy - f.y;
+    if (h > 260) return;
+    const k = 1 - h / 300;
+    ctx.fillStyle = `rgba(0, 0, 0, ${0.3 * k})`;
     ctx.beginPath();
-    ctx.ellipse(sx(x), sy(y), Math.max(0.1, rw * view.s), Math.max(0.1, rh * view.tilt * view.s), 0, 0, Math.PI * 2);
+    ctx.ellipse(sx(f.x), sy(gy), 16 * view.s * view.charScale * k, 4 * view.s * view.charScale * k, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 渦（水のスキル）：体のまわりに広がる輪
+  function drawRing(f) {
+    if (!f || !f.action || f.action.kind !== "ring") return;
+    const a = f.action;
+    const k = Math.min(1, a.t / 0.3);
+    const fade = 1 - a.t / a.dur;
+    const cx = sx(f.x);
+    const cy = sy(f.y - S.BODY_H / 2);
+    const r = a.radius * k * view.s;
+    ctx.fillStyle = `rgba(80, 170, 255, ${0.25 * fade})`;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = `rgba(120, 210, 255, ${0.9 * fade})`;
+    ctx.lineWidth = Math.max(3, 7 * view.s);
+    ctx.stroke();
+    ctx.strokeStyle = `rgba(255, 255, 255, ${0.6 * fade})`;
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * (0.4 + i * 0.25), a.t * 9 + i * 2, a.t * 9 + i * 2 + 2.2);
+      ctx.stroke();
+    }
   }
 
   function drawFighter(f, t) {
     const st = b.state;
+    if (f.gone) return;
     const ch = P.findCharacter(f.id);
     const px = sx(f.x);
     const py = sy(f.y);
     const size = CHAR_SIZE * view.s * view.charScale;
     const isMine = f.side === b.me;
+    const dir = sd(f.dir);
 
     let alpha = 1;
     if (f.down) alpha = Math.max(0, st.phaseT / S.PHASE_TIME.ko);
     else if (f.hidden) alpha = isMine ? 0.3 : 0; // 自分は位置がわかるように薄く、相手は見えない
-    else if (f.invuln > 0 && Math.floor(st.time * 16) % 2 === 0) alpha = 0.5; // 被弾直後の無敵を点滅で見せる
+    else if (f.invuln > 0 && Math.floor(st.time * 16) % 2 === 0) alpha = 0.5; // 無敵中は点滅で見せる
     if (alpha <= 0) return;
 
     ctx.save();
     ctx.globalAlpha = alpha;
 
-    // 足元のチーム色の輪と、向いている向きの矢印
-    ctx.strokeStyle = sideColor(f.side);
-    ctx.lineWidth = 2.5;
-    ellipseAt(f.x, f.y, S.BODY_R + 4);
-    ctx.stroke();
-    if (!f.down) {
-      const ax = f.x + f.face.x * (S.BODY_R + 12);
-      const ay = f.y + f.face.y * (S.BODY_R + 12);
-      const nx = -f.face.y;
-      const ny = f.face.x;
-      ctx.fillStyle = sideColor(f.side);
+    // 復帰したばかりの無敵中は、足元に光の輪を出す
+    if (!f.down && f.invuln > 0.35) {
+      ctx.strokeStyle = `rgba(255, 255, 255, ${Math.min(1, f.invuln) * 0.8})`;
+      ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.moveTo(sx(ax + f.face.x * 8), sy(ay + f.face.y * 8));
-      ctx.lineTo(sx(ax + nx * 6), sy(ay + ny * 6));
-      ctx.lineTo(sx(ax - nx * 6), sy(ay - ny * 6));
-      ctx.closePath();
-      ctx.fill();
+      ctx.ellipse(px, py + 2, size * 0.6, size * 0.15, 0, 0, Math.PI * 2);
+      ctx.stroke();
     }
 
-    // 倒れたら沈みこむ
-    const sink = f.down ? (1 - alpha) * size * 0.5 : 0;
+    // 吹っ飛び中はくるくる回る。倒れたら回りながら沈む
+    const cy = py - size * 0.5;
     ctx.save();
-    ctx.beginPath();
-    ctx.rect(px - size * 2, 0, size * 4, py + 2);
-    if (f.down) ctx.clip();
-    P.drawCharacter(ctx, ch, px, py + sink, size, t + f.side * 0.7);
-    ctx.restore();
-
+    if (f.stunT > 0 || f.down) {
+      ctx.translate(px, cy);
+      ctx.rotate((f.down ? 1 - alpha : f.stunT) * 9 * -dir);
+      ctx.translate(-px, -cy);
+    }
+    P.drawCharacter(ctx, ch, px, py, size, t + f.side * 0.7, { shadow: false, look: f.down ? 0 : dir });
     // 被弾した瞬間は白く光らせる
     if (f.hitT > 0) {
       ctx.globalAlpha = alpha * (f.hitT / 0.18) * 0.6;
@@ -588,6 +659,7 @@
       ctx.fill();
       ctx.globalAlpha = alpha;
     }
+    ctx.restore();
 
     // 足止め中は足元にツタを巻く
     if (f.rootT > 0) {
@@ -600,16 +672,26 @@
       }
     }
 
-    drawAction(f, ch, px, py, size);
+    drawAction(f, ch, size);
 
-    // 頭の上：どちらのキャラかの札と、残りのクリスタル
+    // 頭の上：どちらのキャラかの札・向き・残りのクリスタル
     if (!f.down && !f.hidden) {
-      const top = py - size * 2.05;
+      const top = py - size * 2.0;
+      const color = sideColor(f.side);
       ctx.font = `800 ${Math.max(10, size * 0.28)}px system-ui, sans-serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "bottom";
-      ctx.fillStyle = sideColor(f.side);
+      ctx.fillStyle = color;
       ctx.fillText(isMine ? "YOU" : b.foeLabel, px, top - 7);
+      // 向いている向きの小さな三角（攻撃はこちらへ出る）
+      const ax = px + dir * size * 0.62;
+      const ay = py - size * 0.95;
+      ctx.beginPath();
+      ctx.moveTo(ax + dir * size * 0.16, ay);
+      ctx.lineTo(ax, ay - size * 0.12);
+      ctx.lineTo(ax, ay + size * 0.12);
+      ctx.closePath();
+      ctx.fill();
       const hp = S.memberOf(st, f).hp;
       const d = Math.max(3, size * 0.09);
       for (let i = 0; i < P.CRYSTAL_COUNT; i++) {
@@ -632,127 +714,89 @@
     ctx.fill();
   }
 
-  // 技の見た目（体の高さに出すもの）
-  function drawAction(f, ch, px, py, size) {
+  // 技の見た目（体の高さに出すもの）。位置は sim の当たり判定に合わせる
+  function drawAction(f, ch, size) {
     const a = f.action;
     if (!a) return;
-    const chest = size * 0.9;
     const k = a.t / a.dur;
+    const HW = S.BODY_W / 2;
+    const midY = sy(f.y - S.BODY_H * 0.55);
     if (a.kind === "punch") {
       const reach = ch.stats.attackRange;
-      ctx.fillStyle = `rgba(255, 140, 60, ${0.75 * (1 - k)})`;
+      ctx.fillStyle = `rgba(255, 140, 60, ${0.8 * (1 - k)})`;
       ctx.beginPath();
-      const cx = sx(f.x + a.dir.x * reach * 0.8);
-      const cy = sy(f.y + a.dir.y * reach * 0.8) - chest * 0.6;
-      ctx.arc(cx, cy, size * (0.25 + k * 0.25), 0, Math.PI * 2);
+      ctx.arc(sx(f.x + a.dir * (HW + reach * 0.6)), midY, size * (0.25 + k * 0.3), 0, Math.PI * 2);
       ctx.fill();
     } else if (a.kind === "claw") {
       // 爪あとを当たるたびに描く
       ctx.strokeStyle = `rgba(200, 160, 255, ${0.9 * (1 - (a.t % 0.32) / 0.32)})`;
       ctx.lineWidth = Math.max(2, size * 0.07);
-      const reach = ch.stats.attackRange * 0.8;
-      const cx = sx(f.x + a.dir.x * reach);
-      const cy = sy(f.y + a.dir.y * reach) - chest * 0.6;
+      const cx = sx(f.x + a.dir * (HW + ch.stats.attackRange * 0.5));
       const flip = a.hi % 2 === 0 ? 1 : -1;
       for (let i = -1; i <= 1; i++) {
         ctx.beginPath();
-        ctx.moveTo(cx - size * 0.3 * flip + i * size * 0.14, cy - size * 0.3);
-        ctx.lineTo(cx + size * 0.3 * flip + i * size * 0.14, cy + size * 0.3);
+        ctx.moveTo(cx - size * 0.3 * flip + i * size * 0.14, midY - size * 0.3);
+        ctx.lineTo(cx + size * 0.3 * flip + i * size * 0.14, midY + size * 0.3);
         ctx.stroke();
       }
     } else if (a.kind === "beam") {
-      const x0 = sx(f.x + a.dir.x * 10);
-      const y0 = sy(f.y + a.dir.y * 10) - chest * 0.6;
-      const x1 = sx(f.x + a.dir.x * a.len);
-      const y1 = sy(f.y + a.dir.y * a.len) - chest * 0.6;
+      const x0 = sx(f.x + a.dir * HW * 0.6);
+      const x1 = sx(f.x + a.dir * (HW * 0.6 + a.len));
       ctx.lineCap = "round";
       ctx.strokeStyle = `rgba(255, 230, 120, ${0.5 * (1 - k)})`;
-      ctx.lineWidth = Math.max(6, size * 0.3);
+      ctx.lineWidth = Math.max(6, 14 * view.s);
       ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(x1, y1);
+      ctx.moveTo(x0, midY);
+      ctx.lineTo(x1, midY);
       ctx.stroke();
       ctx.strokeStyle = `rgba(255, 255, 240, ${1 - k})`;
-      ctx.lineWidth = Math.max(2, size * 0.08);
+      ctx.lineWidth = Math.max(2, 4 * view.s);
+      ctx.stroke();
+    } else if (a.kind === "dash") {
+      // 炎の尾：体の後ろに伸びる帯
+      const g = ctx.createLinearGradient(sx(f.x - a.dir * 90), 0, sx(f.x), 0);
+      g.addColorStop(0, "rgba(255, 90, 31, 0)");
+      g.addColorStop(1, "rgba(255, 180, 70, 0.7)");
+      ctx.fillStyle = g;
+      const xa = sx(f.x - a.dir * 90);
+      const xb = sx(f.x);
+      ctx.fillRect(Math.min(xa, xb), midY - size * 0.35, Math.abs(xb - xa), size * 0.7);
+    } else if (a.kind === "shade" && a.appeared && !a.struck) {
+      ctx.strokeStyle = "rgba(200, 160, 255, 0.9)";
+      ctx.lineWidth = Math.max(3, size * 0.1);
+      ctx.beginPath();
+      ctx.arc(sx(f.x + a.dir * 20), midY, size * 0.6, -1.2, 1.2);
       ctx.stroke();
     }
   }
 
-  // 床に出る技の見た目（渦・突進の向き）
-  function drawFloorAction(f) {
-    if (!f || !f.action) return;
-    const a = f.action;
-    if (a.kind === "ring") {
-      const k = Math.min(1, a.t / 0.3);
-      ctx.strokeStyle = `rgba(120, 210, 255, ${0.9 * (1 - a.t / a.dur)})`;
-      ctx.lineWidth = Math.max(3, 8 * view.s);
-      ellipseAt(f.x, f.y, a.radius * k);
-      ctx.stroke();
-      ctx.fillStyle = `rgba(80, 170, 255, ${0.25 * (1 - a.t / a.dur)})`;
-      ellipseAt(f.x, f.y, a.radius * k);
-      ctx.fill();
-      // 渦の筋
-      ctx.strokeStyle = `rgba(255, 255, 255, ${0.6 * (1 - a.t / a.dur)})`;
-      ctx.lineWidth = 2;
-      for (let i = 0; i < 3; i++) {
-        const r = a.radius * k * (0.4 + i * 0.25);
-        ctx.beginPath();
-        ctx.ellipse(sx(f.x), sy(f.y), r * view.s, r * view.tilt * view.s, 0, a.t * 9 + i * 2, a.t * 9 + i * 2 + 2.2);
-        ctx.stroke();
-      }
-    }
-  }
-
+  // ツタ（木のスキル）：出る前は地面の帯で場所を知らせ、出たら地面から上へ伸びる
   function drawVine(z, t) {
-    const nx = -z.dir.y;
-    const ny = z.dir.x;
-    const corner = (along, across) => [sx(z.x + z.dir.x * along + nx * across), sy(z.y + z.dir.y * along + ny * across)];
-    const w = z.width / 2;
+    const xa = Math.min(sx(z.x0), sx(z.x1));
+    const xb = Math.max(sx(z.x0), sx(z.x1));
+    const gy = sy(z.y);
     const fade = Math.min(1, (z.life - z.t) / 0.25);
-    // 出る前は、どこに出るかを薄い帯で知らせる
-    ctx.fillStyle = z.t < z.delay ? `rgba(120, 220, 90, ${0.18 + 0.2 * (z.t / z.delay)})` : `rgba(60, 140, 50, ${0.35 * fade})`;
-    ctx.beginPath();
-    const pts = [corner(0, -w), corner(z.length, -w), corner(z.length, w), corner(0, w)];
-    ctx.moveTo(pts[0][0], pts[0][1]);
-    for (const p of pts.slice(1)) ctx.lineTo(p[0], p[1]);
-    ctx.closePath();
-    ctx.fill();
+    ctx.fillStyle = z.t < z.delay ? `rgba(120, 220, 90, ${0.25 + 0.3 * (z.t / z.delay)})` : `rgba(60, 140, 50, ${0.35 * fade})`;
+    ctx.fillRect(xa, gy - 5 * view.s, xb - xa, 6 * view.s);
     if (z.t < z.delay) return;
-    // 地面から伸びるツタ
     const grow = Math.min(1, (z.t - z.delay) / 0.15);
     ctx.strokeStyle = `rgba(70, 160, 50, ${fade})`;
     ctx.lineWidth = Math.max(2, 4 * view.s);
     ctx.lineCap = "round";
     for (let i = 0; i < 9; i++) {
-      const along = (z.length * (i + 0.5)) / 9;
-      const across = ((i * 37) % 7) / 7 * z.width - w;
-      const [bx, by] = corner(along, across * 0.8);
-      const h = (20 + ((i * 13) % 5) * 6) * view.s * grow;
+      const bx = xa + ((xb - xa) * (i + 0.5)) / 9;
+      const h = z.height * (0.6 + ((i * 13) % 5) * 0.1) * view.s * grow;
       const sway = Math.sin(t * 6 + i) * 4 * view.s;
       ctx.beginPath();
-      ctx.moveTo(bx, by);
-      ctx.quadraticCurveTo(bx + sway * 2, by - h * 0.5, bx + sway, by - h);
-      ctx.stroke();
-    }
-  }
-
-  function drawProjectileShadow(pr) {
-    ctx.fillStyle = "rgba(0,0,0,0.25)";
-    ellipseAt(pr.x, pr.y, 7);
-    ctx.fill();
-    if (pr.kind === "lob") {
-      // どんぐりの落ちる場所
-      ctx.strokeStyle = "rgba(255, 220, 150, 0.7)";
-      ctx.lineWidth = 2;
-      ellipseAt(pr.tx, pr.ty, pr.radius);
+      ctx.moveTo(bx, gy);
+      ctx.quadraticCurveTo(bx + sway * 2, gy - h * 0.5, bx + sway, gy - h);
       ctx.stroke();
     }
   }
 
   function drawProjectile(pr, t) {
-    const z = 14 + (pr.z || 0);
     const px = sx(pr.x);
-    const py = sy(pr.y, z);
+    const py = sy(pr.y);
     const r = Math.max(4, pr.radius * view.s);
     if (pr.kind === "shot") {
       const g = ctx.createRadialGradient(px - r * 0.3, py - r * 0.3, r * 0.1, px, py, r);
@@ -777,36 +821,62 @@
       ctx.fill();
       ctx.stroke();
     } else if (pr.kind === "lob") {
+      // どんぐり：回りながら飛ぶ
       const ar = Math.max(5, 9 * view.s);
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(t * 8 * Math.sign(sd(pr.vx || 1)));
       ctx.fillStyle = "#a0662e";
       ctx.beginPath();
-      ctx.ellipse(px, py + ar * 0.2, ar * 0.8, ar, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, ar * 0.2, ar * 0.8, ar, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = "#5c3a1a";
       ctx.beginPath();
-      ctx.ellipse(px, py - ar * 0.55, ar * 0.95, ar * 0.45, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, -ar * 0.55, ar * 0.95, ar * 0.45, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
     }
   }
 
   function drawFx(p) {
     const a = Math.max(0, 1 - p.t / p.life);
     const px = sx(p.x);
-    const py = sy(p.y, p.z);
+    const py = sy(p.y);
     ctx.save();
     ctx.globalAlpha = a;
     if (p.kind === "text") {
-      const fs = Math.max(p.big ? 16 : 13, (p.big ? 24 : 18) * view.s);
+      const fs = Math.max(p.big ? 16 : 13, (p.big ? 26 : 18) * view.s);
       ctx.font = `900 ${fs}px system-ui, sans-serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.lineWidth = 4;
       ctx.strokeStyle = p.outline;
-      ctx.strokeText(p.text, px, py);
+      // 画面の端で切れないように、文字は四角の内側に寄せる
+      const half = ctx.measureText(p.text).width / 2 + 6;
+      const tx = Math.max(half, Math.min(view.w - half, px));
+      const ty = Math.max(fs, Math.min(view.h - fs, py));
+      ctx.strokeText(p.text, tx, ty);
       ctx.fillStyle = p.color;
-      ctx.fillText(p.text, px, py);
+      ctx.fillText(p.text, tx, ty);
     } else if (p.kind === "shard") {
       diamond(px, py, p.size * Math.max(0.7, view.s), p.color);
+    } else if (p.kind === "smoke") {
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(px, py, p.size * Math.max(0.7, view.s) * (1.4 - a * 0.6), 0, Math.PI * 2);
+      ctx.fill();
+    } else if (p.kind === "flash") {
+      // 場外の閃光：出た端から画面の内側へ向かう光の扇
+      ctx.fillStyle = p.color;
+      ctx.translate(px, py);
+      ctx.rotate(p.angle);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      const L = 260 * view.s * (0.6 + 0.4 * (1 - a));
+      ctx.lineTo(L, -L * 0.45);
+      ctx.lineTo(L, L * 0.45);
+      ctx.closePath();
+      ctx.fill();
     } else {
       ctx.fillStyle = p.color;
       ctx.beginPath();
