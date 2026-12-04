@@ -1,4 +1,4 @@
-/* ぷちはじき — キャラクター選択画面・出撃確認画面 */
+/* ぷちはじき — キャラクター選択画面と共通の部品 */
 
 * {
   box-sizing: border-box;
@@ -468,60 +468,7 @@ button {
   font-size: 18px;
 }
 
-/* ---- 確認画面 ---------------------------------------------------------- */
-#confirm-screen {
-  padding-bottom: max(16px, env(safe-area-inset-bottom));
-}
-
-.confirm-list {
-  list-style: none;
-  margin: 10px auto 0;
-  padding: 0;
-  max-width: 560px;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.confirm-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  padding: 8px 4px 10px;
-  border-radius: 12px;
-  border: 2px solid var(--char-color);
-  background: #262f44;
-  text-align: center;
-}
-
-.confirm-item .art {
-  width: 100%;
-  height: 96px;
-  display: block;
-}
-
-.confirm-name {
-  font-size: 14px;
-  font-weight: 800;
-}
-
-.confirm-skill {
-  font-size: 11px;
-  opacity: 0.8;
-}
-
-.coming-soon {
-  margin: 20px auto;
-  max-width: 420px;
-  padding: 14px;
-  border-radius: 12px;
-  border: 2px dashed #5a6684;
-  text-align: center;
-  font-size: 16px;
-  font-weight: 700;
-}
-
+/* 選択画面へ戻るなど、控えめなボタン */
 .btn-back {
   max-width: 420px;
   margin: 0 auto;

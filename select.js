@@ -1,5 +1,5 @@
-// ぷちはじき — キャラクター選択画面と出撃確認画面
-// 5 体から 3 体を選び、出撃順（1 番手 → 3 番手）を決める。
+// ぷちはじき — キャラクター選択画面
+// 5 体から 3 体を選び、出撃順（1 番手 → 3 番手）を決める。決定するとバトル（battle.js）へ進む。
 "use strict";
 
 (() => {
@@ -11,8 +11,8 @@
   // 能力値をバーで見せるときの上限（全キャラの最大値に少し余裕をもたせる）
   const STAT_VIEW = [
     { key: "moveSpeed", label: "移動速度", max: 180, unit: "" },
-    { key: "attack", label: "攻撃力", max: 45, unit: "" },
-    { key: "attackRange", label: "射程", max: 170, unit: "" },
+    { key: "attack", label: "攻撃力", max: 50, unit: "" },
+    { key: "attackRange", label: "射程", max: 240, unit: "" },
     // クールダウンは短いほど強いので、バーは逆向き（短いほど長いバー）にする
     { key: "skillCooldown", label: "スキル CT", max: 12, unit: "秒", invert: true },
   ];
@@ -26,15 +26,12 @@
   // ---- DOM -------------------------------------------------------------
   const $ = (id) => document.getElementById(id);
   const selectScreen = $("select-screen");
-  const confirmScreen = $("confirm-screen");
   const roster = $("roster");
   const slots = $("team-slots");
   const teamCount = $("team-count");
   const toggleBtn = $("toggle-member");
   const decideBtn = $("decide");
-  const backBtn = $("back");
   const note = $("detail-note");
-  const confirmList = $("confirm-list");
   const detailArt = document.querySelector(".detail-art");
 
   // ---- 一覧（5 体のカード）は最初に 1 回だけ作る ---------------------------
@@ -115,16 +112,16 @@
     } catch {
       // プライベートモードなどで保存できなくても、window.PUCHI.team で渡せる
     }
-    showConfirm(team);
+    selectScreen.hidden = true;
+    window.PUCHI.startBattle(team);
   });
 
-  backBtn.addEventListener("click", () => {
-    // 戻ったときは選んだ 3 体をそのまま残し、少しだけ直せるようにする
-    confirmScreen.hidden = true;
+  // バトルから戻るときの入口。選んだ 3 体はそのまま残し、少しだけ直せるようにする
+  window.PUCHI.showSelect = () => {
     selectScreen.hidden = false;
     render();
     decideBtn.focus();
-  });
+  };
 
   // 次の画面へ渡すチームの形。HP はクリスタル 5 個から始まり、バトル中は持ち越す
   function buildTeam() {
@@ -258,32 +255,6 @@
     }
   }
 
-  function showConfirm(team) {
-    confirmList.textContent = "";
-    for (const m of team.members) {
-      const ch = findCharacter(m.id);
-      const li = document.createElement("li");
-      li.className = "confirm-item";
-      li.style.setProperty("--char-color", ch.color);
-      li.innerHTML = `
-        <span class="slot-order">${m.order}番手</span>
-        <canvas class="art" data-id="${ch.id}" aria-hidden="true"></canvas>
-        <span class="confirm-name"></span>
-        <span class="element-badge small"></span>
-        <span class="confirm-skill"></span>`;
-      li.querySelector(".confirm-name").textContent = ch.name;
-      const badge = li.querySelector(".element-badge");
-      badge.textContent = ELEMENTS[ch.element].label;
-      badge.style.setProperty("--elem-color", ELEMENTS[ch.element].color);
-      li.querySelector(".confirm-skill").textContent = `スキル：${ch.skill.name}`;
-      confirmList.appendChild(li);
-    }
-    selectScreen.hidden = true;
-    confirmScreen.hidden = false;
-    fitCanvases();
-    backBtn.focus();
-  }
-
   // ---- キャラの描画（全 canvas をまとめてアニメーションさせる） ----------------
   // canvas の表示サイズに合わせて内部解像度を揃える（高 DPI でもぼやけないように）
   function fitCanvases() {
@@ -312,7 +283,8 @@
 
   function frame(now) {
     const t = now / 1000;
-    for (const cv of document.querySelectorAll("canvas[data-id]")) paint(cv, t);
+    // バトル中は選択画面を描かない
+    if (!selectScreen.hidden) for (const cv of document.querySelectorAll("canvas[data-id]")) paint(cv, t);
     requestAnimationFrame(frame);
   }
 
