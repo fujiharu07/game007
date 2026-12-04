@@ -28,7 +28,7 @@
   //   melee: 目の前を殴る        multi: 目の前を params.hits 回、params.gap 秒おきに引っかく（kb・angle は 1 発ごと）
   //   shot:  まっすぐ飛ぶ弾      lob:   山なりに飛び、床か相手に当たった所で params.splash の範囲に当たる
   //   beam:  一瞬で届く細い光線
-  //   dash:  前へ空中でもまっすぐ突進して、通り道の相手をはね飛ばす（復帰にも使える）
+  //   dash:  前へ空中でもまっすぐ突進して、通り道の相手をはね飛ばす（空中で足場へ移るのにも使える）
   //   ring:  まわりに当てて押し返す
   //   vine:  足元の地面から前へツタを伸ばし、その帯（長さ length・高さ width）にいる相手を足止めする
   //   spread: params.count 発を扇状（上下に params.spread ラジアン）に撃つ

@@ -181,7 +181,7 @@
   // ---- CPU --------------------------------------------------------------
   // 0.15〜0.3 秒ごとに「どう動くか」を決め直し、その間は同じ入力を出しつづける。
   // 判断の間があるので、人が反応できる程度の強さになる。
-  // ステージの外へ出たら、何よりも先に戻ることを考える（ジャンプ・2 段ジャンプ・技で戻る）。
+  // ステージは壁で囲まれた部屋なので、落ちる心配はない。離れていれば走って・跳んで相手へ近づく。
   // 乱数は自前（seed つき）にして、sim の決定性をこわさないようにしている。
   function createCpuController(opts = {}) {
     let seed = (opts.seed >>> 0) || 1;
@@ -200,13 +200,20 @@
     let thinkT = 0;
     let plan = neutral();
     let jumpCool = 0; // 続けざまにジャンプを押さないための間
+    let climbTo = null; // 高い所の相手へ登るために、足がかりにしている足場
+    let apexJump = false; // 登るために跳んだ。頂点で 2 段目を出す（判断の間を待たずに、毎ティック見る）
+    let hopDir = 0; // 上へ移りたい向き。足場のこの向きの端に来たら、歩いて落ちる前に跳ぶ（これも毎ティック見る）
+
+    // 立っている足場（床なら null）
+    const platUnder = (me) =>
+      (me.grounded && P.BattleSim.STAGE.plats.find((p) => Math.abs(me.y - p.y) < 0.5 && me.x >= p.x0 && me.x <= p.x1)) || null;
 
     // 通常攻撃の種類ごとの、居たい横の距離
     const PREFERRED = { melee: 30, multi: 32, shot: 170, lob: 140, beam: 110 };
 
     function think(state, side, me, foe) {
       const S = P.BattleSim;
-      const M = S.STAGE.main;
+      const R = S.ROOM;
       const ch = P.findCharacter(me.id);
       const st = ch.stats;
       const dx = foe.x - me.x;
@@ -215,55 +222,72 @@
       const toFoe = dx < 0 ? -1 : 1;
       const out = neutral();
 
-      // ---- 場外から戻る ----
-      const offStage = me.x < M.x0 - 4 || me.x > M.x1 + 4 || me.y > M.y + 4;
-      if (offStage && !me.grounded) {
-        const toCenter = me.x < 0 ? 1 : -1;
-        out.move.x = toCenter;
-        // 落ちはじめたか、島の上面より下にいるなら跳ぶ
-        if (me.vy > -60 || me.y > M.y - 20) {
-          if (me.jumps > 0 && jumpCool <= 0) {
-            out.jump = true;
-            jumpCool = 0.25;
-          } else if (me.skillCd <= 0 && me.jumps <= 0 && me.vy > 0) {
-            // 空中ジャンプを使い切ったら、横へ飛べる技で島へ戻る（突進・かげわたり）
-            if (ch.skill.type === "dash" && me.dir === toCenter) out.skill = true;
-            if (ch.skill.type === "shade" && !foe.down) out.skill = true;
-          }
-        }
-        plan = out;
-        return;
-      }
-
-      // ---- 地上・足場での立ち回り ----
+      // ---- 立ち回り：相手へ近づき、得意な距離を保つ ----
       const melee = ch.normal.type === "melee" || ch.normal.type === "multi";
       const pref = PREFERRED[ch.normal.type] ?? 100;
+      // 消えた相手（かげわたり中）は追わず、その場で出てくるのを待つ
       let mx = 0;
-      // 相手が場外にいるときは、追いかけて落ちないよう島の中で待つ
-      const foeOff = foe.x < M.x0 || foe.x > M.x1 || foe.y > M.y + 4;
-      if (foeOff || foe.hidden) {
-        mx = me.x > 0 ? -0.6 : 0.6;
-        if (Math.abs(me.x) < 120) mx = 0;
+      if (foe.hidden) {
+        // 何もしない
       } else if (adx > pref + 20) mx = toFoe;
-      else if (adx < pref - 30 && !melee) mx = -toFoe;
-
-      // 島の端から落ちないように
-      if (me.grounded && me.y === M.y) {
-        if (me.x < M.x0 + 30 && mx < 0) mx = 0.4;
-        if (me.x > M.x1 - 30 && mx > 0) mx = -0.4;
+      else if (adx < pref - 30 && !melee) {
+        // 離れたいが、背中が壁なら下がらずにその場で戦う
+        const back = -toFoe;
+        const room = back < 0 ? me.x - R.left : R.right - me.x;
+        if (room > 70) mx = back;
       }
 
-      // 高さを合わせる：相手が上なら跳ぶ、下の床にいれば足場から降りる
-      if (!foeOff && !foe.hidden) {
-        if (dy < -60 && adx < 160 && jumpCool <= 0 && (me.grounded || (me.jumps > 0 && me.vy > 0))) {
+      // 相手が 2 段ジャンプでも届かない高さにいるときは、相手に近い「1 段上の足場」を足がかりにして登る。
+      // 足がかりは地上にいるときだけ選び直す（跳んでいる途中で目標が変わって、行ったり来たりしないように）
+      if (me.grounded) {
+        climbTo = null;
+        if (!foe.hidden && dy < -150) {
+          let best = Infinity;
+          for (const p of S.STAGE.plats) {
+            if (p.y >= me.y - 40 || p.y < me.y - 200) continue;
+            const d = Math.abs((p.x0 + p.x1) / 2 - foe.x);
+            if (d < best) {
+              best = d;
+              climbTo = p;
+            }
+          }
+        }
+      }
+      if (foe.hidden || foe.down) climbTo = null;
+      const canJump = jumpCool <= 0 && (me.grounded || (me.jumps > 0 && me.vy > 0));
+      hopDir = 0;
+      if (climbTo) {
+        const p = climbTo;
+        const cx = (p.x0 + p.x1) / 2;
+        mx = Math.abs(cx - me.x) > 20 ? (cx < me.x ? -1 : 1) : 0;
+        hopDir = mx;
+        if (me.x > p.x0 - 50 && me.x < p.x1 + 50 && canJump) {
           out.jump = true;
+          apexJump = me.grounded;
+          jumpCool = 0.3;
+        }
+      } else if (!foe.hidden) {
+        // 高さを合わせる：相手が上なら跳ぶ、下にいれば足場から降りる
+        // 相手が上にいる間は、得意な距離より「相手の足場へ寄る」ことを優先する（真下で止まらない）
+        if (dy < -60 && adx > 40) {
+          mx = toFoe;
+          hopDir = toFoe; // 相手のいる向きの足場の端まで来たら跳んで、隣の高い足場へ移る
+        }
+        if (dy < -60 && adx < 200 && canJump) {
+          out.jump = true;
+          apexJump = me.grounded;
           jumpCool = 0.35;
-        } else if (dy > 40 && me.grounded && me.y < M.y && adx < 200) {
+        } else if (dy > 40 && me.grounded && me.y < R.bottom && adx < 260) {
           out.drop = true;
         } else if (me.grounded && rand() < 0.04 && jumpCool <= 0) {
           out.jump = true; // ときどき跳んで、動きを読まれにくくする
           jumpCool = 0.5;
         }
+      }
+
+      // 跳んで相手の足場の高さまで来たのに、真下に相手の足場がない（このままだと下へ落ちる）なら、相手のほうへ寄って乗る
+      if (!me.grounded && foe.grounded && !foe.hidden && me.y < foe.y + 10 && S.groundBelow(me.x, me.y) > foe.y + 1 && adx > 10) {
+        mx = toFoe;
       }
 
       // 攻撃：相手のいる向きを向き、届く高さ・距離なら出す。向きを変えるため、少しだけ相手へ歩く
@@ -276,7 +300,7 @@
       }
 
       // スキル
-      if (me.skillCd <= 0 && !foe.hidden && !foe.down && !foeOff && rand() < skillChance) {
+      if (me.skillCd <= 0 && !foe.hidden && !foe.down && rand() < skillChance) {
         const p = ch.skill.params;
         let use = false;
         switch (ch.skill.type) {
@@ -316,15 +340,27 @@
       jumpCool = Math.max(0, jumpCool - dt);
       thinkT -= dt;
       if (thinkT <= 0) {
-        // 場外にいるときは、判断を早くする（戻りそこねないように）
-        const S = P.BattleSim;
-        const off = !me.grounded && (me.x < S.STAGE.main.x0 || me.x > S.STAGE.main.x1 || me.y > 0);
-        thinkT = off ? 0.08 : 0.15 + rand() * 0.15;
+        thinkT = 0.15 + rand() * 0.15;
         think(state, side, me, foe);
       }
       const out = plan;
       // ジャンプとスキルは決めたときの 1 回だけ押す
       plan = { ...plan, jump: false, skill: false };
+      // 上へ移りたい向きの足場の端まで来たら跳ぶ。判断の間に端を通り過ぎて落ちないよう、毎ティック見る
+      const plat = hopDir && jumpCool <= 0 && !out.jump ? platUnder(me) : null;
+      if (plat && (hopDir < 0 ? me.x - plat.x0 : plat.x1 - me.x) < 14) {
+        jumpCool = 0.3;
+        apexJump = true;
+        return { ...out, jump: true };
+      }
+      // 登るジャンプの頂点で 2 段目。着地してしまったら取りやめる
+      if (apexJump && !out.jump) {
+        if (me.grounded) apexJump = false;
+        else if (me.vy > -40 && me.jumps > 0 && me.stunT <= 0) {
+          apexJump = false;
+          return { ...out, jump: true };
+        }
+      }
       return out;
     }
 

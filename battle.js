@@ -11,7 +11,8 @@
 //   host  … この端末で sim を回す。相手の入力はネットから届く。状態のスナップショットを相手へ配る
 //   guest … 自分の入力をティック番号つきで送り、届いたスナップショットを補間して描くだけ
 // 描画・HUD は「自分の側（b.me）」から見た形にする。ゲストは side 1 なので、左右を反転して自分を左に置く。
-// 画面は横から見た 2D。場外の線（S.BLAST）の四角を、そのまま画面に収めて描く。
+// 画面は横から見た 2D。壁で囲まれた部屋（S.ROOM）を描く。画面が十分に大きければ（PC）部屋全体を
+// 画面いっぱいに固定して写し、小さければ（スマホ）2 人がいつも画面に入るように追うカメラで写す。
 "use strict";
 
 (() => {
@@ -23,6 +24,11 @@
   const MAX_STEPS = 30; // 1 フレームで回すティックの上限
   const CHAR_SIZE = 46; // キャラの描画上の幅（論理 px）
   const MIN_CHAR_PX = 32; // スマホでも小さくなりすぎないように、画面上の最小の幅
+  const FRAME = 34; // 部屋のまわりに描く壁・天井・床の厚み（論理 px）。画面にはここまで収める
+  // カメラ：部屋全体を収めた倍率（sFit）がこれより小さい画面では、2 人を追って最大この倍率まで寄る
+  const CAM_MAX = 0.72;
+  const CAM_MARGIN_X = 190; // 2 人のまわりに残す余白（頭の上の札や、技の届く先が見えるように）
+  const CAM_MARGIN_Y = 170;
   const SIDE_COLOR = ["#5fd4ff", "#ff5f6d"]; // [自分, 相手]
   const SNAP_EVERY = 2; // ホストは 2 ティックごと（30Hz）にスナップショットを配る
   const INTERP_DELAY = 6; // ゲストは、届いた最新より 6 ティック（0.1 秒）前を描く。その間を補間でつなぐ
@@ -40,8 +46,9 @@
   const skillBtn = $("skill-btn");
   const hudEls = [$("hud-0"), $("hud-1")];
 
-  // 画面への写し方。sim の (x, y) を s 倍して (ox, oy) だけずらす。flip はゲストの左右反転
-  const view = { s: 1, ox: 0, oy: 0, w: 0, h: 0, dpr: 1, charScale: 1, flip: false };
+  // 画面への写し方。sim の (x, y) を s 倍して (ox, oy) だけずらす。flip はゲストの左右反転。
+  // sFit は部屋全体（壁の厚みまで）が画面に収まる倍率
+  const view = { s: 0, ox: 0, oy: 0, w: 0, h: 0, dpr: 1, charScale: 1, flip: false, sFit: 1 };
   let bgCache = null;
   let b = null; // 実行中のバトル
 
@@ -172,6 +179,7 @@
 
     const st = b.state;
     updateFx(elapsed);
+    updateCamera(elapsed);
     render(now / 1000);
     updateHud();
     updateBanner();
@@ -253,7 +261,7 @@
   }
 
   // 2 つのスナップショットのあいだを補間した、描画用の状態を作る（位置と時刻だけ。ほかは古い方のまま）
-  // 交代・復帰・瞬間移動（かげわたり）をまたぐときは、位置が跳ぶので補間しない
+  // 交代・瞬間移動（かげわたり）をまたぐときは、位置が跳ぶので補間しない
   function lerpState(a, c, u) {
     const mix = (p, q) => p + (q - p) * u;
     const sides = a.sides.map((sa, i) => {
@@ -326,21 +334,11 @@
         if (e.air) burst(e.x, e.y, "rgba(255,255,255,0.8)", 6, 70);
         else burst(e.x, e.y, "#d8c8a8", 5, 60, "spark", 40);
         break;
-      case "ringout": {
-        // 出た端から内側へ向かう閃光と、「場外！」の文字
-        const B = S.BLAST;
-        let angle;
-        if (e.x <= B.left + 1 || e.x >= B.right - 1) angle = sd(e.x < 0 ? 1 : -1) > 0 ? 0 : Math.PI;
-        else angle = e.y < 0 ? Math.PI / 2 : -Math.PI / 2;
-        const color = sideColor(e.side) + "cc";
-        b.fx.push({ kind: "flash", x: e.x, y: e.y, vx: 0, vy: 0, g: 0, t: 0, life: 0.6, color, angle });
-        burst(e.x, e.y, "#9fe8ff", 18, 260, "shard");
-        floatText(e.x, e.y, `場外！ -${e.crystalsBefore - e.crystalsAfter}`, "#ffffff", true, sideColor(e.side));
-        b.shake = 14;
-        break;
-      }
-      case "respawn":
-        burst(e.x, e.y - 20, "#ffffff", 16, 120);
+      case "bounce":
+        // 壁・天井・床に叩きつけられた：当たった所に砂ぼこりと、壁から内側へはじける火花
+        burst(e.x, e.y, "#e6dcff", 12, 150 + Math.min(200, e.power / 4));
+        burst(e.x + e.nx * 6, e.y + e.ny * 6, "#ffd27a", 6, 120, "spark", e.ny < 0 ? 120 : 0);
+        b.shake = Math.max(b.shake, Math.min(10, e.power / 90));
         break;
       case "ko":
         burst(e.x, e.y - 20, "#ffffff", 26, 260);
@@ -402,8 +400,7 @@
     }
   }
 
-  // ---- 座標変換 ---------------------------------------------------------
-  // 場外の線（S.BLAST の四角）を、そのまま画面いっぱいに収める。四角の外は暗く塗る
+  // ---- 座標変換・カメラ ----------------------------------------------------
   function resize() {
     const r = stage.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0) return;
@@ -412,15 +409,42 @@
     view.h = r.height;
     canvas.width = Math.round(r.width * view.dpr);
     canvas.height = Math.round(r.height * view.dpr);
-
-    const B = S.BLAST;
-    const bw = B.right - B.left;
-    const bh = B.bottom - B.top;
-    view.s = Math.min(r.width / bw, r.height / bh);
-    view.ox = r.width / 2 - ((B.left + B.right) / 2) * view.s;
-    view.oy = r.height / 2 - ((B.top + B.bottom) / 2) * view.s;
-    view.charScale = Math.max(1, MIN_CHAR_PX / (CHAR_SIZE * view.s));
+    const R = S.ROOM;
+    view.sFit = Math.min(r.width / (R.right - R.left + FRAME * 2), r.height / (R.bottom - R.top + FRAME * 2));
+    view.s = 0; // 次の updateCamera で、今の 2 人の位置に合わせて置き直す
     bgCache = null;
+    if (b) updateCamera(0);
+  }
+
+  // 2 人（倒れたキャラも、消えている間も、その位置）を囲む四角に余白を足し、それが収まる倍率と中心を決める。
+  // 引く（倍率を下げる）ときはすぐに、寄るときはゆっくり動かすので、吹っ飛ばされても画面の外へは出ない。
+  // 中心は 2 人の真ん中。ただし壁の外を写さないように、部屋（壁の厚みまで）の内側に寄せる
+  function updateCamera(dt) {
+    const R = S.ROOM;
+    const sMax = Math.max(view.sFit, CAM_MAX);
+    let cx = (R.left + R.right) / 2;
+    let cy = (R.top + R.bottom) / 2;
+    if (sMax > view.sFit + 1e-6) {
+      const fs = b.state.sides.map((side) => side.fighter).filter(Boolean);
+      const xs = fs.map((f) => f.x);
+      const ys = fs.map((f) => f.y);
+      const x0 = Math.min(...xs);
+      const x1 = Math.max(...xs);
+      const y0 = Math.min(...ys) - S.BODY_H;
+      const y1 = Math.max(...ys);
+      const want = Math.min(view.w / (x1 - x0 + CAM_MARGIN_X * 2), view.h / (y1 - y0 + CAM_MARGIN_Y * 2));
+      const target = Math.max(view.sFit, Math.min(sMax, want));
+      if (view.s <= 0 || target < view.s) view.s = target;
+      else view.s += (target - view.s) * Math.min(1, dt * 1.5);
+      const fit = (c, lo, hi, half) => (hi - lo <= half * 2 ? (lo + hi) / 2 : Math.max(lo + half, Math.min(hi - half, c)));
+      cx = fit((x0 + x1) / 2, R.left - FRAME, R.right + FRAME, view.w / 2 / view.s);
+      cy = fit((y0 + y1) / 2, R.top - FRAME, R.bottom + FRAME, view.h / 2 / view.s);
+    } else {
+      view.s = view.sFit;
+    }
+    view.ox = view.w / 2 - (view.flip ? -cx : cx) * view.s;
+    view.oy = view.h / 2 - cy * view.s;
+    view.charScale = Math.max(1, MIN_CHAR_PX / (CHAR_SIZE * view.s));
   }
 
   // ゲストは左右を反転して描く（自分を左に置く）。上下はそのまま
@@ -432,11 +456,15 @@
   function render(t) {
     const st = b.state;
     ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
-    ctx.clearRect(0, 0, view.w, view.h);
+    ctx.fillStyle = "#0b0e1c"; // 部屋の外（画面の余白）
+    ctx.fillRect(0, 0, view.w, view.h);
     if (b.shake > 0) ctx.translate((Math.random() - 0.5) * b.shake, (Math.random() - 0.5) * b.shake);
 
+    // 部屋の絵は、とっておいた 1 枚を今のカメラの倍率・位置で貼る
     if (!bgCache) bgCache = buildBackground();
-    ctx.drawImage(bgCache, 0, 0, view.w, view.h);
+    const R = S.ROOM;
+    const u0 = Math.min(sx(R.left), sx(R.right)) - FRAME * view.s;
+    ctx.drawImage(bgCache, u0, sy(R.top - FRAME), (R.right - R.left + FRAME * 2) * view.s, (R.bottom - R.top + FRAME * 2) * view.s);
 
     for (const z of st.zones) drawVine(z, t);
     for (const side of st.sides) drawShadow(side.fighter);
@@ -446,139 +474,227 @@
     for (const p of b.fx) drawFx(p);
   }
 
-  // 背景とステージは形が変わらないので、画面の大きさが変わったときだけ描き直してとっておく
+  // 部屋（壁・天井・床・奥の壁・足場）は形が変わらないので、画面の大きさが変わったときだけ 1 枚の絵に描いてとっておく。
+  // 絵の解像度は、カメラがいちばん寄ったときの倍率に合わせる。ゲストは左右を反転して描いておく
   function buildBackground() {
+    const R = S.ROOM;
+    const W = R.right - R.left + FRAME * 2;
+    const H = R.bottom - R.top + FRAME * 2;
+    const k = Math.min(Math.max(view.sFit, CAM_MAX) * view.dpr, 4096 / W, 4096 / H);
     const c = document.createElement("canvas");
-    c.width = canvas.width;
-    c.height = canvas.height;
+    c.width = Math.ceil(W * k);
+    c.height = Math.ceil(H * k);
     const g = c.getContext("2d");
-    g.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
-    const B = S.BLAST;
-    const L = Math.min(sx(B.left), sx(B.right));
-    const R = Math.max(sx(B.left), sx(B.right));
-    const T = sy(B.top);
-    const Bo = sy(B.bottom);
+    // sim の座標 → この絵の上の位置
+    const u = (x) => (view.flip ? -x : x);
+    const U0 = Math.min(u(R.left), u(R.right)) - FRAME;
+    const X = (x) => (u(x) - U0) * k;
+    const Y = (y) => (y - (R.top - FRAME)) * k;
+    const L = Math.min(X(R.left), X(R.right));
+    const Rt = Math.max(X(R.left), X(R.right));
+    const T = Y(R.top);
+    const Bo = Y(R.bottom);
+    const n = (v) => v * k; // 長さ
 
-    // 場外の線の外側（画面の余白）
-    g.fillStyle = "#10142a";
-    g.fillRect(0, 0, view.w, view.h);
+    // 奥の壁：夜の室内。上が濃い藍、下へいくほど明るい紫
+    const wall = g.createLinearGradient(0, T, 0, Bo);
+    wall.addColorStop(0, "#241d4a");
+    wall.addColorStop(1, "#4d3f82");
+    g.fillStyle = wall;
+    g.fillRect(L, T, Rt - L, Bo - T);
+    // 壁紙：縦じまと、クリスタルの形の模様
+    g.fillStyle = "rgba(255, 255, 255, 0.035)";
+    for (let x = R.left + 40; x < R.right; x += 80) g.fillRect(Math.min(X(x), X(x + 30)), T, n(30), Bo - T);
+    g.fillStyle = "rgba(170, 220, 255, 0.07)";
+    for (let y = R.top + 120; y < R.bottom - 60; y += 160) {
+      for (let x = R.left + 80 + ((y / 160) % 2) * 80; x < R.right; x += 160) {
+        const px = X(x);
+        const py = Y(y);
+        g.beginPath();
+        g.moveTo(px, py - n(14));
+        g.lineTo(px + n(9), py);
+        g.lineTo(px, py + n(14));
+        g.lineTo(px - n(9), py);
+        g.closePath();
+        g.fill();
+      }
+    }
 
-    // 空：夕方の空のグラデーション
-    const sky = g.createLinearGradient(0, T, 0, Bo);
-    sky.addColorStop(0, "#2b2f66");
-    sky.addColorStop(0.55, "#5a5aa0");
-    sky.addColorStop(0.8, "#e59a8c");
-    sky.addColorStop(1, "#f4c48a");
-    g.fillStyle = sky;
-    g.fillRect(L, T, R - L, Bo - T);
-
+    // 奥の壁の高い所にある丸窓：星空と月
+    const wx = X(0);
+    const wy = Y(R.top + 150);
+    const wr = n(86);
     g.save();
     g.beginPath();
-    g.rect(L, T, R - L, Bo - T);
+    g.arc(wx, wy, wr, 0, Math.PI * 2);
     g.clip();
-
-    // 星
-    g.fillStyle = "rgba(255,255,255,0.7)";
-    for (let i = 0; i < 40; i++) {
-      const x = B.left + ((i * 97) % (B.right - B.left));
-      const y = B.top + ((i * 53) % 260);
-      g.fillRect(sx(x), sy(y), 1.5, 1.5);
+    const sky = g.createLinearGradient(0, wy - wr, 0, wy + wr);
+    sky.addColorStop(0, "#0d1640");
+    sky.addColorStop(1, "#2a3c86");
+    g.fillStyle = sky;
+    g.fillRect(wx - wr, wy - wr, wr * 2, wr * 2);
+    g.fillStyle = "rgba(255, 255, 255, 0.85)";
+    for (let i = 0; i < 18; i++) {
+      const a = i * 2.39996;
+      const rr = wr * Math.sqrt(((i * 37) % 17) / 17);
+      g.fillRect(wx + Math.cos(a) * rr, wy + Math.sin(a) * rr, n(2), n(2));
     }
-    // 遠くの丘（2 段）
-    const hills = (base, amp, color, k) => {
-      g.fillStyle = color;
+    g.fillStyle = "#fff4c8";
+    g.beginPath();
+    g.arc(wx + n(28), wy - n(22), n(26), 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = "#16205a";
+    g.beginPath();
+    g.arc(wx + n(40), wy - n(30), n(22), 0, Math.PI * 2);
+    g.fill();
+    g.restore();
+    // 窓わく（十字の桟）
+    g.strokeStyle = "#8d78c8";
+    g.lineWidth = n(9);
+    g.beginPath();
+    g.arc(wx, wy, wr, 0, Math.PI * 2);
+    g.stroke();
+    g.lineWidth = n(5);
+    g.beginPath();
+    g.moveTo(wx - wr, wy);
+    g.lineTo(wx + wr, wy);
+    g.moveTo(wx, wy - wr);
+    g.lineTo(wx, wy + wr);
+    g.stroke();
+
+    // 両チームの旗：出撃する側の壁ぎわに、天井から下げる
+    for (let s = 0; s < 2; s++) {
+      const bx = (s === 0 ? -1 : 1) * (R.right - 110);
+      const x0 = X(bx - 34);
+      const x1 = X(bx + 34);
+      const top = T;
+      const bot = Y(R.top + 190);
+      g.fillStyle = sideColor(s);
+      g.globalAlpha = 0.55;
       g.beginPath();
-      // 左右反転（ゲスト）でも崩れないよう、始点と終点も sx で写す
-      g.moveTo(sx(B.left), Bo);
-      for (let x = B.left; x <= B.right; x += 20) g.lineTo(sx(x), sy(base - amp * (0.5 + 0.5 * Math.sin(x * k + base))));
-      g.lineTo(sx(B.right), Bo);
+      g.moveTo(x0, top);
+      g.lineTo(x1, top);
+      g.lineTo(x1, bot);
+      g.lineTo((x0 + x1) / 2, bot - n(26));
+      g.lineTo(x0, bot);
       g.closePath();
       g.fill();
-    };
-    hills(150, 90, "rgba(70, 60, 120, 0.55)", 0.011);
-    hills(220, 70, "rgba(50, 45, 95, 0.75)", 0.017);
-    // 雲
-    g.fillStyle = "rgba(255, 255, 255, 0.18)";
-    for (const [x, y, w] of [[-330, -300, 90], [210, -340, 120], [-60, -380, 70], [360, -150, 80], [-400, -120, 60]]) {
+      g.globalAlpha = 0.5;
+      g.fillStyle = "#ffffff";
+      const mx = (x0 + x1) / 2;
+      const my = Y(R.top + 90);
       g.beginPath();
-      g.ellipse(sx(x), sy(y), w * view.s, w * 0.28 * view.s, 0, 0, Math.PI * 2);
-      g.ellipse(sx(x + w * 0.35), sy(y - w * 0.15), w * 0.5 * view.s, w * 0.25 * view.s, 0, 0, Math.PI * 2);
+      g.moveTo(mx, my - n(22));
+      g.lineTo(mx + n(15), my);
+      g.lineTo(mx, my + n(22));
+      g.lineTo(mx - n(15), my);
+      g.closePath();
       g.fill();
+      g.globalAlpha = 1;
     }
 
-    // 中央の島：草の上面と、下へすぼまる岩の体
-    const m = S.STAGE.main;
-    const x0 = Math.min(sx(m.x0), sx(m.x1));
-    const x1 = Math.max(sx(m.x0), sx(m.x1));
-    const top = sy(m.y);
-    const bot = sy(m.bottom);
-    const rock = g.createLinearGradient(0, top, 0, bot + 60 * view.s);
-    rock.addColorStop(0, "#7a5a44");
-    rock.addColorStop(1, "#3a2a2a");
-    g.fillStyle = rock;
-    g.beginPath();
-    g.moveTo(x0, top);
-    g.lineTo(x1, top);
-    g.lineTo(x1, bot);
-    g.quadraticCurveTo((x0 + x1) / 2 + 40 * view.s, bot + 110 * view.s, (x0 + x1) / 2, bot + 120 * view.s);
-    g.quadraticCurveTo((x0 + x1) / 2 - 50 * view.s, bot + 100 * view.s, x0, bot);
-    g.closePath();
-    g.fill();
-    // 岩の筋
-    g.strokeStyle = "rgba(0,0,0,0.18)";
-    g.lineWidth = Math.max(1, 2 * view.s);
-    for (let i = 1; i < 4; i++) {
+    // 壁のランプ：あたたかい光の輪
+    for (const lx of [-560, -250, 250, 560]) {
+      const px = X(lx);
+      const py = Y(-470);
+      const glow = g.createRadialGradient(px, py, 0, px, py, n(90));
+      glow.addColorStop(0, "rgba(255, 210, 130, 0.35)");
+      glow.addColorStop(1, "rgba(255, 210, 130, 0)");
+      g.fillStyle = glow;
+      g.fillRect(px - n(90), py - n(90), n(180), n(180));
+      g.fillStyle = "#ffe2a0";
       g.beginPath();
-      g.moveTo(x0 + (x1 - x0) * (i / 4), top + 14 * view.s);
-      g.lineTo(x0 + (x1 - x0) * (i / 4) + 10 * view.s, bot + (30 - i * 6) * view.s);
-      g.stroke();
+      g.arc(px, py, n(8), 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = "#6b5a92";
+      g.fillRect(px - n(10), py + n(7), n(20), n(5));
     }
-    // 草
-    g.fillStyle = "#6fcf6a";
-    g.fillRect(x0, top, x1 - x0, 12 * view.s);
-    g.fillStyle = "#4fae55";
-    g.fillRect(x0, top + 9 * view.s, x1 - x0, 5 * view.s);
-    g.fillStyle = "#a8ef8e";
-    g.fillRect(x0, top, x1 - x0, 3 * view.s);
+
+    // 幅木（奥の壁のいちばん下）
+    g.fillStyle = "#2a2150";
+    g.fillRect(L, Bo - n(18), Rt - L, n(18));
+    g.fillStyle = "rgba(255, 255, 255, 0.12)";
+    g.fillRect(L, Bo - n(18), Rt - L, n(2));
+
+    // 壁・天井：石のブロック。部屋の内側のふちを明るくして、ここから先へは行けないことを見せる
+    const bricks = (x0, y0, w, h) => {
+      g.fillStyle = "#3f3560";
+      g.fillRect(x0, y0, w, h);
+      g.strokeStyle = "rgba(20, 14, 40, 0.55)";
+      g.lineWidth = Math.max(1, n(2));
+      const bh = n(17);
+      const bw = n(34);
+      for (let row = 0, y = y0; y < y0 + h; row++, y += bh) {
+        g.beginPath();
+        g.moveTo(x0, y);
+        g.lineTo(x0 + w, y);
+        g.stroke();
+        for (let x = x0 + (row % 2) * (bw / 2); x < x0 + w; x += bw) {
+          g.beginPath();
+          g.moveTo(x, y);
+          g.lineTo(x, Math.min(y + bh, y0 + h));
+          g.stroke();
+        }
+      }
+    };
+    bricks(0, 0, c.width, T); // 天井
+    bricks(0, T, L, Bo - T); // 左の壁
+    bricks(Rt, T, c.width - Rt, Bo - T); // 右の壁
+    g.fillStyle = "#a995e6";
+    g.fillRect(L, T - n(4), Rt - L, n(4)); // 天井のふち
+    g.fillRect(L - n(4), T, n(4), Bo - T); // 壁のふち
+    g.fillRect(Rt, T, n(4), Bo - T);
+    g.fillStyle = "rgba(0, 0, 0, 0.25)"; // ふちの内側に落ちる影
+    g.fillRect(L, T, Rt - L, n(8));
+    g.fillRect(L, T, n(8), Bo - T);
+    g.fillRect(Rt - n(8), T, n(8), Bo - T);
+
+    // 床：木の板張り
+    g.fillStyle = "#a8703f";
+    g.fillRect(0, Bo, c.width, c.height - Bo);
+    g.fillStyle = "#e3ad6c";
+    g.fillRect(0, Bo, c.width, n(5));
+    g.fillStyle = "rgba(70, 40, 15, 0.45)";
+    for (let x = R.left - FRAME; x < R.right + FRAME; x += 96) g.fillRect(X(x), Bo + n(5), Math.max(1, n(2)), c.height - Bo);
+    g.fillRect(0, Bo + n(18), c.width, Math.max(1, n(2)));
     // 出撃位置の印
     for (let s = 0; s < 2; s++) {
-      g.fillStyle = sideColor(s) + "aa";
-      const px = sx(s === 0 ? -150 : 150);
-      g.fillRect(px - 14 * view.s, top + 1, 28 * view.s, 3 * view.s);
+      g.fillStyle = sideColor(s) + "cc";
+      const px = X((s === 0 ? -1 : 1) * S.SPAWN_X);
+      g.fillRect(px - n(16), Bo, n(32), n(4));
     }
 
-    // 浮き足場：雲の上の木の板（下からすり抜けられるので、薄く見せる）
+    // 浮き足場：天井から鎖で吊った木の板（下からすり抜けられるので、薄く見せる）
     for (const p of S.STAGE.plats) {
-      const a = Math.min(sx(p.x0), sx(p.x1));
-      const z = Math.max(sx(p.x0), sx(p.x1));
-      const y = sy(p.y);
-      g.fillStyle = "rgba(255,255,255,0.35)";
-      g.beginPath();
-      g.ellipse((a + z) / 2, y + 12 * view.s, (z - a) / 2 + 6 * view.s, 10 * view.s, 0, 0, Math.PI * 2);
-      g.fill();
+      const a = Math.min(X(p.x0), X(p.x1));
+      const z = Math.max(X(p.x0), X(p.x1));
+      const y = Y(p.y);
+      g.strokeStyle = "rgba(205, 195, 235, 0.35)";
+      g.lineWidth = Math.max(1, n(2.5));
+      g.setLineDash([n(6), n(4)]);
+      for (const cxp of [a + n(14), z - n(14)]) {
+        g.beginPath();
+        g.moveTo(cxp, T);
+        g.lineTo(cxp, y);
+        g.stroke();
+      }
+      g.setLineDash([]);
+      g.fillStyle = "rgba(0, 0, 0, 0.25)";
+      g.fillRect(a + n(4), y + n(9), z - a - n(4), n(5));
       g.fillStyle = "#c98f55";
-      g.fillRect(a, y, z - a, 7 * view.s);
+      g.fillRect(a, y, z - a, n(9));
       g.fillStyle = "#f0c07e";
-      g.fillRect(a, y, z - a, 2.5 * view.s);
+      g.fillRect(a, y, z - a, n(3));
       g.fillStyle = "rgba(90, 50, 20, 0.5)";
-      for (let k = 1; k < 4; k++) g.fillRect(a + ((z - a) * k) / 4, y + 2, 1.5, 5 * view.s);
+      for (let q = 1; q < 4; q++) g.fillRect(a + ((z - a) * q) / 4, y + n(3), Math.max(1, n(1.5)), n(6));
     }
-    g.restore();
-
-    // 場外の線：四角のふちを赤い点線で示す
-    g.strokeStyle = "rgba(255, 95, 109, 0.55)";
-    g.lineWidth = 2;
-    g.setLineDash([8, 6]);
-    g.strokeRect(L + 1, T + 1, R - L - 2, Bo - T - 2);
-    g.setLineDash([]);
     return c;
   }
 
   // キャラの真下の面に、高さに応じて小さくなる影を落とす
   function drawShadow(f) {
-    if (!f || f.down || f.hidden || f.gone) return;
+    if (!f || f.down || f.hidden) return;
     const gy = S.groundBelow(f.x, f.y);
-    if (gy === f.y && !f.grounded) return; // 真下に面がない
     const h = gy - f.y;
     if (h > 260) return;
     const k = 1 - h / 300;
@@ -615,11 +731,15 @@
 
   function drawFighter(f, t) {
     const st = b.state;
-    if (f.gone) return;
     const ch = P.findCharacter(f.id);
-    const px = sx(f.x);
-    const py = sy(f.y);
     const size = CHAR_SIZE * view.s * view.charScale;
+    // 小さい画面では、絵を当たり判定より大きく描く（charScale）。壁ぎわ・天井ぎわで絵が壁に重なって
+    // めり込んで見えないよう、描く位置だけ部屋の内側へ寄せる（sim の位置はそのまま）
+    const R = S.ROOM;
+    const wl = Math.min(sx(R.left), sx(R.right)) + size * 0.5;
+    const wr = Math.max(sx(R.left), sx(R.right)) - size * 0.5;
+    const px = wl < wr ? Math.max(wl, Math.min(wr, sx(f.x))) : sx(f.x);
+    const py = Math.max(sy(f.y), sy(R.top) + size);
     const isMine = f.side === b.me;
     const dir = sd(f.dir);
 
@@ -631,15 +751,6 @@
 
     ctx.save();
     ctx.globalAlpha = alpha;
-
-    // 復帰したばかりの無敵中は、足元に光の輪を出す
-    if (!f.down && f.invuln > 0.35) {
-      ctx.strokeStyle = `rgba(255, 255, 255, ${Math.min(1, f.invuln) * 0.8})`;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.ellipse(px, py + 2, size * 0.6, size * 0.15, 0, 0, Math.PI * 2);
-      ctx.stroke();
-    }
 
     // 吹っ飛び中はくるくる回る。倒れたら回りながら沈む
     const cy = py - size * 0.5;
@@ -864,18 +975,6 @@
       ctx.fillStyle = p.color;
       ctx.beginPath();
       ctx.arc(px, py, p.size * Math.max(0.7, view.s) * (1.4 - a * 0.6), 0, Math.PI * 2);
-      ctx.fill();
-    } else if (p.kind === "flash") {
-      // 場外の閃光：出た端から画面の内側へ向かう光の扇
-      ctx.fillStyle = p.color;
-      ctx.translate(px, py);
-      ctx.rotate(p.angle);
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      const L = 260 * view.s * (0.6 + 0.4 * (1 - a));
-      ctx.lineTo(L, -L * 0.45);
-      ctx.lineTo(L, L * 0.45);
-      ctx.closePath();
       ctx.fill();
     } else {
       ctx.fillStyle = p.color;

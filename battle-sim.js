@@ -7,8 +7,8 @@
 // オンライン対戦では、ホストが両プレイヤーの入力をそろえて step() に渡す。
 //
 // 横から見た 2D のプラットフォーム対戦。キャラは重力で落ち、床に立ち、2 段ジャンプで足場へ乗る。
-// 攻撃が当たるとクリスタルが減り、相手は吹っ飛ぶ。画面の外（場外）へ出るとクリスタルが 1 個減って、
-// 上から復帰する。
+// ステージは床・左右の壁・天井で囲んだ長方形の部屋で、外へは出られない（落下・場外はない）。
+// クリスタルが減るのは攻撃が当たったときだけ。吹っ飛ばされたキャラは壁・天井・床で跳ね返る。
 //
 // 入力は 1 プレイヤー 1 ティックごとに次の形（battle-input.js が作る）。
 //   { move: { x, y },   // 移動。x は -1〜1（左右）。y は使わない（下は drop で渡す）
@@ -18,7 +18,7 @@
 //     skill: boolean }  // スキルを使いたい（クールダウン中は無視する）
 // 攻撃の向きは、キャラが向いている向き（最後に左右へ動いた向き）。
 //
-// 座標は横から見た「論理 px」。x は右、y は下が正。主床の上面が y = 0、キャラの (x, y) は足元の中心。
+// 座標は横から見た「論理 px」。x は右、y は下が正。床の上面が y = 0、キャラの (x, y) は足元の中心。
 "use strict";
 
 (() => {
@@ -26,26 +26,26 @@
 
   const TICK = 1 / 60; // 1 ティックの長さ（秒）。呼び出し側はこの刻みで step() を呼ぶ
 
-  // ステージ：中央の島（下からも横からも通れない）と、浮き足場 3 枚（下からすり抜けて乗れる）
+  // ステージ：四方を壁で囲んだ部屋（内側の寸法。床の上面が bottom = 0）と、
+  // 浮き足場 5 枚（下からすり抜けて乗れる）。足場の高さは、1 段目のジャンプ（約 120px）か
+  // 2 段ジャンプで次の段へ届くように並べている
+  const ROOM = { left: -660, right: 660, top: -660, bottom: 0 };
   const STAGE = {
-    main: { x0: -260, x1: 260, y: 0, bottom: 70 },
     plats: [
-      { x0: -200, x1: -80, y: -105 },
-      { x0: 80, x1: 200, y: -105 },
-      { x0: -60, x1: 60, y: -200 },
+      { x0: -420, x1: -230, y: -115 },
+      { x0: 230, x1: 420, y: -115 },
+      { x0: -130, x1: 130, y: -230 },
+      { x0: -390, x1: -200, y: -345 },
+      { x0: 200, x1: 390, y: -345 },
     ],
   };
-  // 場外の線。描画側はこの四角をそのまま画面に収めるので、「画面の外へ出たら場外」になる
-  const BLAST = { left: -430, right: 430, top: -390, bottom: 250 };
 
   const BODY_W = 30; // キャラの当たり判定の幅
   const BODY_H = 40; // 高さ（足元から上へ）
   const HW = BODY_W / 2;
   const HP_PER_CRYSTAL = 100; // attack 100 でクリスタル 1 個
   const INVULN = 0.3; // 被弾後の無敵時間（秒）。闇の 2 連爪（0.32 秒間隔）は両方当たる
-  const RESPAWN_INVULN = 2; // 場外から復帰したあとの無敵時間
-  const SPAWN_X = 150; // 出撃位置（中心からの距離）
-  const RESPAWN = { x: 140, y: -280 }; // 復帰位置。ここから浮き足場へ落ちてくる
+  const SPAWN_X = 300; // 出撃位置（中心からの距離）
   const FIRST_SKILL_CD = 3; // 出撃直後のスキルのクールダウン
   const INPUT_BUFFER = 0.2; // 技の最中に押された攻撃・スキルを、この秒数だけ覚えておいて、終わりしだい出す
 
@@ -58,9 +58,11 @@
   const RUN_SCALE = 1.4; // moveSpeed に掛けて走る速さにする
   const GROUND_ACC = 2600;
   const AIR_ACC = 1100;
-  const WALL_HW = 4; // 主島の側面との当たりに使う、体の半分の幅
-  const LEDGE_SNAP = 28; // 主島の側面にぶつかったとき、足が上面からこの距離以内なら上へ引き上げる
   const DROP_TIME = 0.25; // すり抜け床から降りたあと、足場に乗らない時間
+  // 壁・天井・床にぶつかったときの跳ね返り。吹っ飛び中でこの速さを超えていれば、反発係数を掛けて跳ね返す。
+  // それより遅ければ、その向きの速さを 0 にして止まる
+  const BOUNCE_MIN = 260;
+  const BOUNCE_K = 0.5;
 
   // ふっとび：技ごとの基本の強さ（params.kb）に、残りクリスタルが少ないほど大きくなる倍率を掛ける。
   // 満タンで 1 倍、クリスタルが残り少ないほど最大 1 + KB_GROWTH 倍まで飛びやすくなる
@@ -139,7 +141,6 @@
       bufSkill: 0,
       action: null,
       down: false,
-      gone: false, // 場外でクリスタルが尽きた（画面の外にいるので描かない）
     };
   }
 
@@ -156,12 +157,11 @@
 
     const fighters = state.sides.map((s) => s.fighter);
     // 両者の行動を同じティックの中で処理し、倒れたかどうかはティックの最後にまとめて判定する。
-    // こうすると処理の順番で有利・不利が出ず、相打ち（同時に倒れる・同時に場外）も起こりうる。
+    // こうすると処理の順番で有利・不利が出ず、相打ち（同時に倒れる）も起こりうる。
     fighters.forEach((f, s) => updateFighter(state, f, sanitize(inputs && inputs[s]), dt));
     separate(fighters[0], fighters[1]);
     updateProjectiles(state, dt);
     updateZones(state, dt);
-    fighters.forEach((f) => checkBlast(state, f));
 
     let anyDown = false;
     for (const f of fighters) {
@@ -274,7 +274,7 @@
     }
     // 下：すり抜け床の上なら降りる。空中で落ちはじめていれば急降下
     if (inp.drop && !stunned) {
-      if (f.grounded && surfaceUnder(f) !== "main") {
+      if (f.grounded && surfaceUnder(f) !== "floor") {
         f.grounded = false;
         f.dropT = DROP_TIME;
         f.y += 1;
@@ -316,7 +316,7 @@
     } else if (!f.grounded) {
       f.vy += GRAVITY * dt;
       const cap = f.fastFall ? FAST_FALL : MAX_FALL;
-      // 吹っ飛ばされて落ちる勢いは、上限で切らない（下へ強く飛ばされたら、そのまま場外へ行く）
+      // 吹っ飛ばされて落ちる勢いは、上限で切らない（下へ強く飛ばされたら、床で跳ね返る）
       if (f.fastFall && f.vy < FAST_FALL) f.vy = Math.max(f.vy, FAST_FALL * 0.6);
       if (!stunned && f.vy > cap) f.vy = cap;
     }
@@ -339,10 +339,9 @@
   }
 
   // ---- 地形との当たり ---------------------------------------------------
-  // 足元が乗っている面。"main"（主島）、足場の番号、または null（空中）
+  // 足元が乗っている面。"floor"（床）、足場の番号、または null（空中）
   function surfaceUnder(f) {
-    const m = STAGE.main;
-    if (Math.abs(f.y - m.y) < 0.5 && f.x >= m.x0 && f.x <= m.x1) return "main";
+    if (Math.abs(f.y - ROOM.bottom) < 0.5) return "floor";
     for (let i = 0; i < STAGE.plats.length; i++) {
       const p = STAGE.plats[i];
       if (Math.abs(f.y - p.y) < 0.5 && f.x >= p.x0 && f.x <= p.x1) return i;
@@ -360,33 +359,54 @@
     if (wasAir) state.events.push({ type: "touch", side: f.side, x: f.x, y });
   }
 
+  // 壁・天井・床にぶつかったとき、跳ね返すなら true（吹っ飛び中で、ぶつかる速さ v が十分に速い）。
+  // false なら、呼び出し側でその向きの速さを 0 にして止める
+  function bounceOff(f, v) {
+    return f.stunT > 0 && Math.abs(v) > BOUNCE_MIN;
+  }
+
   function moveAndCollide(state, f, dt) {
-    const px = f.x;
     const py = f.y;
     f.x += f.vx * dt;
     f.y += f.vy * dt;
-    const m = STAGE.main;
 
-    // 主島：上からは立てる。横からはぶつかる（上面のすぐ下なら引き上げる）。下からは頭を打つ。
-    // 横の壁は体の中心の近く（WALL_HW）だけで当てる。体の幅で当てると、端から歩いて落ちるときに角へ引っかかるため
-    const overlapX = f.x + WALL_HW > m.x0 && f.x - WALL_HW < m.x1;
-    const overlapY = f.y > m.y && f.y - BODY_H < m.bottom;
-    if (overlapX && overlapY) {
-      if (py <= m.y + 0.5) {
-        // 前のティックでは上面より上にいた：上面の範囲なら着地、範囲の外なら角をかすめて落ちていく
-        if (f.x >= m.x0 && f.x <= m.x1) land(state, f, m.y);
-        else f.x = f.x < 0 ? m.x0 - WALL_HW : m.x1 + WALL_HW;
-      } else if (py - BODY_H >= m.bottom - 0.5) {
-        f.y = m.bottom + BODY_H;
-        if (f.vy < 0) f.vy = 0;
-      } else if (f.y - m.y <= LEDGE_SNAP && f.stunT <= 0) {
-        // 崖っぷちにつかまって上がる（復帰しやすくする）
-        f.x = Math.max(m.x0 + 2, Math.min(m.x1 - 2, f.x));
-        land(state, f, m.y);
+    // 部屋の壁：体が壁の内側に収まるよう押し戻す。位置を毎ティック範囲の中へ戻すので、
+    // どれだけ速く飛ばされても、すり抜けたりめり込んだりしない
+    const minX = ROOM.left + HW;
+    const maxX = ROOM.right - HW;
+    if (f.x < minX || f.x > maxX) {
+      const wall = f.x < minX ? -1 : 1;
+      f.x = wall < 0 ? minX : maxX;
+      if (f.vx * wall > 0) {
+        if (bounceOff(f, f.vx)) {
+          state.events.push({ type: "bounce", side: f.side, x: f.x + wall * HW, y: f.y - BODY_H / 2, nx: -wall, ny: 0, power: Math.round(Math.abs(f.vx)) });
+          f.vx = -f.vx * BOUNCE_K;
+        } else {
+          f.vx = 0;
+        }
+      }
+    }
+    // 天井
+    const minY = ROOM.top + BODY_H;
+    if (f.y < minY) {
+      f.y = minY;
+      if (f.vy < 0) {
+        if (bounceOff(f, f.vy)) {
+          state.events.push({ type: "bounce", side: f.side, x: f.x, y: ROOM.top, nx: 0, ny: 1, power: Math.round(-f.vy) });
+          f.vy = -f.vy * BOUNCE_K;
+        } else {
+          f.vy = 0;
+        }
+      }
+    }
+    // 床：強く叩きつけられたら跳ね上がり、そうでなければ着地する
+    if (f.y >= ROOM.bottom) {
+      if (f.vy > 0 && !f.grounded && bounceOff(f, f.vy)) {
+        state.events.push({ type: "bounce", side: f.side, x: f.x, y: ROOM.bottom, nx: 0, ny: -1, power: Math.round(f.vy) });
+        f.y = ROOM.bottom;
+        f.vy = -f.vy * BOUNCE_K;
       } else {
-        // 横の壁：来た側の外へ押し出す
-        f.x = px < 0 ? m.x0 - WALL_HW : m.x1 + WALL_HW;
-        f.vx = 0;
+        land(state, f, ROOM.bottom);
       }
     }
 
@@ -400,57 +420,16 @@
       }
     }
 
-    // 立っていた面の端を越えたら落ちる。空中ジャンプはそのまま残る
+    // 立っていた足場の端を越えたら落ちる。空中ジャンプはそのまま残る
     if (f.grounded && surfaceUnder(f) === null) {
       f.grounded = false;
     }
   }
 
-  // ---- 場外 -------------------------------------------------------------
-  function checkBlast(state, f) {
-    if (!f || f.down) return;
-    if (f.x >= BLAST.left && f.x <= BLAST.right && f.y >= BLAST.top && f.y <= BLAST.bottom) return;
-    const m = memberOf(state, f);
-    const before = m.hp;
-    m.hp = Math.max(0, m.hp - HP_PER_CRYSTAL);
-    const ex = Math.max(BLAST.left, Math.min(BLAST.right, f.x));
-    const ey = Math.max(BLAST.top, Math.min(BLAST.bottom, f.y));
-    state.events.push({
-      type: "ringout",
-      side: f.side,
-      id: f.id,
-      x: ex,
-      y: ey,
-      crystalsBefore: crystalsOf(before),
-      crystalsAfter: crystalsOf(m.hp),
-    });
-    if (m.hp <= 0) {
-      // 最後のクリスタルを場外で失った。画面の外にいるので、見えている端に置いて描かない
-      f.x = ex;
-      f.y = ey;
-      f.gone = true;
-      return;
-    }
-    // 復帰：上空に戻して、しばらく無敵にする。スキルのクールダウンは持ち越す
-    const dir = f.side === 0 ? 1 : -1;
-    Object.assign(f, {
-      x: -dir * RESPAWN.x,
-      y: RESPAWN.y,
-      vx: 0,
-      vy: 0,
-      dir,
-      grounded: false,
-      jumps: AIR_JUMPS,
-      dropT: 0,
-      fastFall: false,
-      stunT: 0,
-      rootT: 0,
-      hitT: 0,
-      hidden: false,
-      action: null,
-      invuln: RESPAWN_INVULN,
-    });
-    state.events.push({ type: "respawn", side: f.side, id: f.id, x: f.x, y: f.y });
+  // 位置を部屋の内側へ収める（技で瞬間移動したとき・押し合いのあと）
+  function clampToRoom(f) {
+    f.x = Math.max(ROOM.left + HW, Math.min(ROOM.right - HW, f.x));
+    f.y = Math.max(ROOM.top + BODY_H, Math.min(ROOM.bottom, f.y));
   }
 
   // ---- 通常攻撃 ---------------------------------------------------------
@@ -531,10 +510,10 @@
         f.action = { kind: "ring", t: 0, dur: 0.5, hits: [0.12], hi: 0, dir, radius: p.radius || 115 };
         break;
       case "vine": {
-        // ツタは足元の地面から前へ伸びる。空中で使ったら、真下の地面に出す（地面がなければその高さ）
+        // ツタは足元の地面から前へ伸びる。空中で使ったら、真下の足場か床に出す。壁の向こうへは伸びない
         const gy = groundBelow(f.x, f.y);
         const x0 = f.x + dir * HW;
-        const x1 = x0 + dir * (p.length || 190);
+        const x1 = Math.max(ROOM.left, Math.min(ROOM.right, x0 + dir * (p.length || 190)));
         state.zones.push({
           id: state.nextId++,
           side: f.side,
@@ -586,13 +565,11 @@
     state.events.push({ type: "skill", side: f.side, id: f.id, x: f.x, y: f.y });
   }
 
-  // (x, y) の真下にある、いちばん近い面の高さ。なければ y のまま
+  // (x, y) の真下にある、いちばん近い面（足場か床）の高さ。部屋の中なら、少なくとも床がある
   function groundBelow(x, y) {
-    let best = Infinity;
-    const m = STAGE.main;
-    if (x >= m.x0 && x <= m.x1 && m.y >= y - 0.5) best = m.y;
+    let best = ROOM.bottom;
     for (const p of STAGE.plats) if (x >= p.x0 && x <= p.x1 && p.y >= y - 0.5 && p.y < best) best = p.y;
-    return best === Infinity ? y : best;
+    return best;
   }
 
   // ---- 技の進行 ---------------------------------------------------------
@@ -645,15 +622,17 @@
         a.appeared = true;
         f.hidden = false;
         if (foe && !foe.down) {
-          // 相手の背中側に出る。そこに足場がない（相手が床の端にいる）ときは、相手の正面側に出る
+          // 相手の背中側に出る。そこが壁の向こう、または足場の外（相手が足場の端にいる）なら、相手の正面側に出る
+          const blocked = (x) => x < ROOM.left + HW || x > ROOM.right - HW || (foe.grounded && groundBelow(x, foe.y) !== foe.y);
           let bx = foe.x - foe.dir * p.behind;
-          if (foe.grounded && groundBelow(bx, foe.y) !== foe.y) bx = foe.x + foe.dir * p.behind;
+          if (blocked(bx)) bx = foe.x + foe.dir * p.behind;
           f.x = bx;
           f.y = foe.y;
           f.vx = 0;
           f.vy = 0;
-          f.grounded = foe.grounded && groundBelow(bx, foe.y) === foe.y;
-          a.dir = sign(foe.x - f.x);
+          clampToRoom(f);
+          f.grounded = foe.grounded && groundBelow(f.x, foe.y) === f.y;
+          a.dir = Math.abs(foe.x - f.x) < 1 ? -foe.dir : sign(foe.x - f.x);
           f.dir = a.dir;
         }
         state.events.push({ type: "appear", side: f.side, id: f.id, x: f.x, y: f.y });
@@ -721,13 +700,9 @@
     });
   }
 
-  function insideMain(x, y) {
-    const m = STAGE.main;
-    return x > m.x0 && x < m.x1 && y > m.y && y < m.bottom;
-  }
-
-  function outOfBlast(x, y) {
-    return x < BLAST.left || x > BLAST.right || y < BLAST.top || y > BLAST.bottom;
+  // 弾が部屋の壁・天井・床に届いたか
+  function hitsRoom(x, y) {
+    return x <= ROOM.left || x >= ROOM.right || y <= ROOM.top || y >= ROOM.bottom;
   }
 
   function updateProjectiles(state, dt) {
@@ -739,13 +714,10 @@
         pr.vy += LOB_GRAVITY * dt;
         pr.x += pr.vx * dt;
         pr.y += pr.vy * dt;
-        if (outOfBlast(pr.x, pr.y)) continue;
-        // 相手の体に当たるか、落ちてきて床・足場に着いたらはじける
+        // 相手の体に当たるか、落ちてきて足場に着くか、壁・天井・床に当たったらはじける
         let burst = foe && !foe.hidden && !foe.down && circleHitsBody(pr.x, pr.y, 8, foe);
         if (!burst && pr.vy > 0) {
-          const m = STAGE.main;
-          const surfaces = [m, ...STAGE.plats];
-          for (const s of surfaces) {
+          for (const s of STAGE.plats) {
             if (py <= s.y && pr.y >= s.y && pr.x >= s.x0 && pr.x <= s.x1) {
               pr.y = s.y;
               burst = true;
@@ -753,7 +725,11 @@
             }
           }
         }
-        if (!burst && insideMain(pr.x, pr.y)) burst = true;
+        if (!burst && hitsRoom(pr.x, pr.y)) {
+          pr.x = Math.max(ROOM.left, Math.min(ROOM.right, pr.x));
+          pr.y = Math.max(ROOM.top, Math.min(ROOM.bottom, pr.y));
+          burst = true;
+        }
         if (!burst) {
           keep.push(pr);
           continue;
@@ -768,7 +744,7 @@
       pr.x += pr.vx * dt;
       pr.y += pr.vy * dt;
       pr.travel += len(pr.vx, pr.vy) * dt;
-      if (pr.travel >= pr.maxDist || outOfBlast(pr.x, pr.y) || insideMain(pr.x, pr.y)) continue;
+      if (pr.travel >= pr.maxDist || hitsRoom(pr.x, pr.y)) continue;
       if (foe && circleHitsBody(pr.x, pr.y, pr.radius, foe)) {
         // 無敵中や消えている相手には当たらず、すり抜けて飛びつづける
         if (hit(state, pr.side, foe, pr.dmg, pr.kb, pr.angle, sign(pr.vx), pr.kind)) continue;
@@ -860,6 +836,9 @@
     const push = Math.min(2, overlap / 2);
     a.x -= sign(dx) * push;
     b.x += sign(dx) * push;
+    // 壁際では、押された側が壁より外へ出ないようにする
+    clampToRoom(a);
+    clampToRoom(b);
   }
 
   // ---- 補助 -------------------------------------------------------------
@@ -877,8 +856,9 @@
 
   P.BattleSim = {
     TICK,
+    ROOM,
     STAGE,
-    BLAST,
+    SPAWN_X,
     BODY_W,
     BODY_H,
     HP_PER_CRYSTAL,
