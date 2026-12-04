@@ -1,5 +1,6 @@
 // ぷちはじき — キャラクター選択画面
 // 5 体から 3 体を選び、出撃順（1 番手 → 3 番手）を決める。決定するとバトル（battle.js）へ進む。
+// オンライン対戦中は、決定したチームを online.js へ渡し、相手の決定を待ってから始める。
 "use strict";
 
 (() => {
@@ -112,6 +113,7 @@
     } catch {
       // プライベートモードなどで保存できなくても、window.PUCHI.team で渡せる
     }
+    if (window.PUCHI.Online && window.PUCHI.Online.decide(team)) return;
     selectScreen.hidden = true;
     window.PUCHI.startBattle(team);
   });
