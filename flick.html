@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>ぷちはじき — #007</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="app">
+    <header id="hud">
+      <div id="team-hp">
+        <span class="label">なかま HP</span>
+        <div class="bar"><div id="team-hp-fill" class="fill"></div></div>
+        <span id="team-hp-text" class="num">0 / 0</span>
+      </div>
+      <div id="turn-info">ターン 1</div>
+    </header>
+
+    <div id="stage">
+      <canvas id="field" aria-label="バトル画面。自分のモンスターを引っぱって離すと飛びます"></canvas>
+
+      <div id="overlay" hidden>
+        <div class="panel">
+          <p id="result-title" class="result"></p>
+          <p id="result-sub" class="sub"></p>
+          <button id="retry" type="button">もう一度</button>
+        </div>
+      </div>
+    </div>
+
+    <p id="hint">画面のどこかを引っぱって離すと、光っているモンスターが反対向きに飛びます</p>
+
+    <!-- 画面読み上げ用。敵の HP をテキストでも伝える -->
+    <ul id="enemy-status" class="sr-only" aria-live="polite"></ul>
+  </main>
+  <script src="game.js"></script>
+</body>
+</html>

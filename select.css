@@ -1,0 +1,534 @@
+/* ぷちはじき — キャラクター選択画面・出撃確認画面 */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+  background: #1d2433;
+  color: #f4f1e8;
+  font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
+  /* 縦スクロールは許し、横にははみ出させない */
+  overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  touch-action: manipulation; /* ダブルタップ拡大の待ちをなくす */
+}
+
+#app {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: max(10px, env(safe-area-inset-top)) 10px 0;
+}
+
+.screen[hidden] {
+  display: none;
+}
+
+.top {
+  text-align: center;
+  margin-bottom: 10px;
+}
+
+.top h1 {
+  margin: 4px 0 2px;
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.lead {
+  margin: 0;
+  font-size: 13px;
+  opacity: 0.8;
+}
+
+.section-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 12px 0 6px;
+  font-size: 14px;
+  font-weight: 700;
+  opacity: 0.9;
+}
+
+.count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+  opacity: 0.8;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px 18px;
+}
+
+@media (min-width: 760px) {
+  .layout {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .detail {
+    margin-top: 38px;
+  }
+}
+
+/* ---- チーム枠（1〜3 番手） ---------------------------------------------- */
+.slots {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.slot {
+  position: relative;
+  min-height: 132px;
+  border-radius: 12px;
+  border: 2px dashed #46516b;
+  background: #232b3d;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 4px 4px 6px;
+}
+
+.slot.filled {
+  border-style: solid;
+  border-color: var(--char-color);
+  background: linear-gradient(180deg, #2a3348, #232b3d);
+}
+
+.slot-order {
+  font-size: 12px;
+  font-weight: 700;
+  opacity: 0.85;
+}
+
+.slot-empty {
+  margin: auto 0;
+  font-size: 12px;
+  opacity: 0.5;
+}
+
+.slot-body {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.slot .art {
+  width: 100%;
+  height: 58px;
+  display: block;
+}
+
+.slot-name {
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.slot-tools {
+  display: flex;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.tool {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: #3a4459;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.tool:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.tool.remove {
+  background: #5a3340;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+/* ---- キャラクター一覧 -------------------------------------------------- */
+.roster {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.card {
+  position: relative;
+  padding: 4px 2px 8px;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  /* 床に立っているように見せるため、下半分を床色にする */
+  background: linear-gradient(180deg, #2b3550 0%, #2b3550 58%, #384363 58%, #323c58 100%);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  transition: transform 0.12s, border-color 0.12s;
+}
+
+.card:active {
+  transform: scale(0.97);
+}
+
+.card.focused {
+  border-color: #f4f1e8;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--char-color) 55%, transparent);
+}
+
+.card.in-team {
+  background: linear-gradient(180deg, #33405e 0%, #33405e 58%, #44507a 58%, #3b476b 100%);
+}
+
+.card .art {
+  width: 100%;
+  height: 84px;
+  display: block;
+}
+
+.card-name {
+  max-width: 100%;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* スマホ幅では 5 体を 1 列に収めるため、カードを詰める */
+@media (max-width: 479px) {
+  .card .art {
+    height: 62px;
+  }
+
+  .card-name {
+    font-size: 11px;
+    letter-spacing: -0.03em;
+  }
+
+  .order-badge {
+    top: 2px;
+    left: 2px;
+    width: 18px;
+    height: 18px;
+    font-size: 11px;
+    line-height: 18px;
+  }
+}
+
+.order-badge {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #ffcf4a;
+  color: #1d2433;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 22px;
+  text-align: center;
+}
+
+.order-badge[hidden] {
+  display: none;
+}
+
+.element-badge {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--elem-color, #666);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.35);
+}
+
+.element-badge.small {
+  padding: 0 8px;
+  font-size: 11px;
+}
+
+/* ---- 詳細 -------------------------------------------------------------- */
+.detail {
+  margin-top: 10px;
+  /* 下に固定した決定ボタンに隠れない位置までスクロールさせる */
+  scroll-margin-bottom: 80px;
+  padding: 12px;
+  border-radius: 14px;
+  background: #262f44;
+  border-top: 4px solid var(--char-color);
+}
+
+.detail-head {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.detail-art {
+  flex: none;
+  width: 108px;
+  height: 108px;
+  border-radius: 12px;
+  background: radial-gradient(ellipse at 50% 85%, #3c4868 0%, #2b3550 70%);
+}
+
+.detail-title {
+  min-width: 0;
+}
+
+.detail-name {
+  margin: 4px 0 2px;
+  font-size: 22px;
+  font-weight: 800;
+}
+
+.detail-catch {
+  margin: 0 0 6px;
+  font-size: 12px;
+  opacity: 0.8;
+}
+
+.crystals {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.crystal-label {
+  font-size: 11px;
+  font-weight: 700;
+  opacity: 0.8;
+}
+
+.crystal-row {
+  display: flex;
+  gap: 5px;
+}
+
+/* HP のクリスタル：ひし形の宝石 */
+.crystal {
+  width: 11px;
+  height: 11px;
+  transform: rotate(45deg);
+  border-radius: 2px;
+  background: linear-gradient(135deg, #e9fbff 0%, #7fdcff 45%, #2f8fd8 100%);
+  box-shadow: 0 0 6px rgba(127, 220, 255, 0.6);
+}
+
+.moves {
+  margin: 12px 0 8px;
+}
+
+.moves dt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.moves dd {
+  margin: 3px 0 10px;
+  font-size: 13px;
+  line-height: 1.55;
+  opacity: 0.88;
+}
+
+.move-kind {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: #3a4459;
+  font-size: 11px;
+}
+
+.move-kind.skill {
+  background: var(--elem-color);
+  color: #fff;
+}
+
+.stats {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: grid;
+  gap: 5px;
+}
+
+.stats li {
+  display: grid;
+  grid-template-columns: 5.5em minmax(0, 1fr) 3.2em;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.stat-bar {
+  height: 8px;
+  border-radius: 4px;
+  background: #3a4459;
+  overflow: hidden;
+}
+
+.stat-fill {
+  display: block;
+  height: 100%;
+  background: var(--char-color);
+}
+
+.stat-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.btn {
+  display: block;
+  width: 100%;
+  min-height: 46px;
+  border: 0;
+  border-radius: 999px;
+  font-size: 16px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.btn:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.btn-member {
+  background: #ffcf4a;
+  color: #1d2433;
+}
+
+.btn-member.is-remove {
+  background: #4a5570;
+  color: #f4f1e8;
+}
+
+.note {
+  margin: 6px 0 0;
+  min-height: 1em;
+  font-size: 12px;
+  text-align: center;
+  opacity: 0.8;
+}
+
+/* ---- 決定ボタン：スクロールしても常に下に見えるようにする -------------------- */
+.decide-bar {
+  position: sticky;
+  bottom: 0;
+  margin: 12px -10px 0;
+  padding: 10px 10px max(10px, env(safe-area-inset-bottom));
+  background: linear-gradient(180deg, rgba(29, 36, 51, 0) 0%, #1d2433 30%);
+}
+
+.btn-decide {
+  max-width: 420px;
+  margin: 0 auto;
+  background: #ff8a3d;
+  color: #fff;
+  font-size: 18px;
+}
+
+/* ---- 確認画面 ---------------------------------------------------------- */
+#confirm-screen {
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
+}
+
+.confirm-list {
+  list-style: none;
+  margin: 10px auto 0;
+  padding: 0;
+  max-width: 560px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.confirm-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 8px 4px 10px;
+  border-radius: 12px;
+  border: 2px solid var(--char-color);
+  background: #262f44;
+  text-align: center;
+}
+
+.confirm-item .art {
+  width: 100%;
+  height: 96px;
+  display: block;
+}
+
+.confirm-name {
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.confirm-skill {
+  font-size: 11px;
+  opacity: 0.8;
+}
+
+.coming-soon {
+  margin: 20px auto;
+  max-width: 420px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 2px dashed #5a6684;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.btn-back {
+  max-width: 420px;
+  margin: 0 auto;
+  background: #4a5570;
+}
+
+button:focus-visible {
+  outline: 3px solid #ffcf4a;
+  outline-offset: 2px;
+}

@@ -4,36 +4,71 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>ぷちはじき — #007</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="select.css">
 </head>
 <body>
   <main id="app">
-    <header id="hud">
-      <div id="team-hp">
-        <span class="label">なかま HP</span>
-        <div class="bar"><div id="team-hp-fill" class="fill"></div></div>
-        <span id="team-hp-text" class="num">0 / 0</span>
-      </div>
-      <div id="turn-info">ターン 1</div>
-    </header>
+    <!-- キャラクター選択画面（起動時に最初に出す） -->
+    <section id="select-screen" class="screen" aria-labelledby="select-title">
+      <header class="top">
+        <h1 id="select-title">ぷちはじき</h1>
+        <p class="lead">3 体えらんで、出撃順を決めよう</p>
+      </header>
 
-    <div id="stage">
-      <canvas id="field" aria-label="バトル画面。自分のモンスターを引っぱって離すと飛びます"></canvas>
+      <div class="layout">
+        <div class="col-main">
+          <h2 class="section-title">チーム <span id="team-count" class="count">0 / 3</span></h2>
+          <ol id="team-slots" class="slots"></ol>
 
-      <div id="overlay" hidden>
-        <div class="panel">
-          <p id="result-title" class="result"></p>
-          <p id="result-sub" class="sub"></p>
-          <button id="retry" type="button">もう一度</button>
+          <h2 class="section-title">キャラクター</h2>
+          <div id="roster" class="roster"></div>
         </div>
+
+        <section id="detail" class="detail" aria-live="polite">
+          <div class="detail-head">
+            <canvas class="detail-art" width="160" height="160" aria-hidden="true"></canvas>
+            <div class="detail-title">
+              <span id="detail-element" class="element-badge"></span>
+              <p id="detail-name" class="detail-name"></p>
+              <p id="detail-catch" class="detail-catch"></p>
+              <div class="crystals" aria-label="HP はクリスタル 5 個">
+                <span class="crystal-label">HP</span>
+                <span id="detail-crystals" class="crystal-row"></span>
+              </div>
+            </div>
+          </div>
+
+          <dl class="moves">
+            <dt><span class="move-kind">通常攻撃</span><span id="detail-normal-name"></span></dt>
+            <dd id="detail-normal-desc"></dd>
+            <dt><span class="move-kind skill">スキル</span><span id="detail-skill-name"></span></dt>
+            <dd id="detail-skill-desc"></dd>
+          </dl>
+
+          <ul id="detail-stats" class="stats"></ul>
+
+          <button id="toggle-member" class="btn btn-member" type="button"></button>
+          <p id="detail-note" class="note"></p>
+        </section>
       </div>
-    </div>
 
-    <p id="hint">画面のどこかを引っぱって離すと、光っているモンスターが反対向きに飛びます</p>
+      <footer class="decide-bar">
+        <button id="decide" class="btn btn-decide" type="button" disabled>決定</button>
+      </footer>
+    </section>
 
-    <!-- 画面読み上げ用。敵の HP をテキストでも伝える -->
-    <ul id="enemy-status" class="sr-only" aria-live="polite"></ul>
+    <!-- 決定後の確認画面。バトル本体は次のタスクで作る -->
+    <section id="confirm-screen" class="screen" aria-labelledby="confirm-title" hidden>
+      <header class="top">
+        <h1 id="confirm-title">このチームで出撃！</h1>
+        <p class="lead">出撃順と HP（クリスタル 5 個）は、バトルでそのまま持ち越されます</p>
+      </header>
+      <ol id="confirm-list" class="confirm-list"></ol>
+      <p class="coming-soon">バトルは準備中です</p>
+      <button id="back" class="btn btn-back" type="button">キャラクター選択へ戻る</button>
+    </section>
   </main>
-  <script src="game.js"></script>
+  <script src="characters.js"></script>
+  <script src="select.js"></script>
 </body>
 </html>
