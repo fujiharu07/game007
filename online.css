@@ -1,0 +1,206 @@
+/* ぷちはじき — メニューとオンライン対戦の画面 */
+
+/* ---- メニュー --------------------------------------------------------- */
+.menu {
+  min-height: 90vh;
+  min-height: 90dvh;
+  display: grid;
+  align-content: center;
+  gap: 18px;
+}
+
+.menu .menu-title {
+  font-size: 40px;
+  color: #ffcf4a;
+  text-shadow: 0 3px 0 #b5521d;
+}
+
+.menu-card,
+.lobby-card {
+  width: min(100%, 420px);
+  margin: 0 auto;
+  padding: 20px 18px;
+  border-radius: 18px;
+  background: #262f44;
+  display: grid;
+  gap: 12px;
+}
+
+.menu-sep {
+  margin: 8px 0 0;
+  font-size: 13px;
+  text-align: center;
+  opacity: 0.75;
+}
+
+.join {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+
+.join-label {
+  font-size: 13px;
+  font-weight: 700;
+  opacity: 0.9;
+}
+
+.join-row {
+  display: flex;
+  gap: 8px;
+}
+
+.join-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 46px;
+  padding: 0 14px;
+  border: 2px solid #4a5570;
+  border-radius: 12px;
+  background: #1d2433;
+  color: #f4f1e8;
+  font: 800 22px/1 ui-monospace, "SFMono-Regular", Menlo, monospace;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+.join-input::placeholder {
+  font-size: 15px;
+  letter-spacing: 0.05em;
+  opacity: 0.45;
+}
+
+.join-input:focus {
+  outline: none;
+  border-color: #ffcf4a;
+}
+
+.btn-join {
+  width: auto;
+  padding: 0 22px;
+  background: #5fd4ff;
+  color: #1d2433;
+}
+
+.join-error {
+  margin: 0;
+  min-height: 1em;
+  font-size: 12px;
+  color: #ff9aa4;
+}
+
+/* ---- 待機・接続中・エラー ------------------------------------------------ */
+.lobby {
+  min-height: 90vh;
+  min-height: 90dvh;
+  display: grid;
+  align-content: center;
+}
+
+.lobby-card {
+  text-align: center;
+}
+
+.lobby-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.room-code {
+  margin: 4px 0;
+  padding: 12px 0;
+  border-radius: 12px;
+  background: #1d2433;
+  color: #ffcf4a;
+  font: 900 44px/1 ui-monospace, "SFMono-Regular", Menlo, monospace;
+  letter-spacing: 0.25em;
+  user-select: all;
+  -webkit-user-select: all;
+}
+
+.room-code[hidden] {
+  display: none;
+}
+
+.lobby-status {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+  opacity: 0.9;
+}
+
+/* ---- 選択画面に足すもの --------------------------------------------------- */
+.top {
+  position: relative;
+}
+
+.back-link {
+  position: absolute;
+  left: 0;
+  top: 4px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 13px;
+  opacity: 0.8;
+  cursor: pointer;
+}
+
+.back-link:hover {
+  background: #262f44;
+  opacity: 1;
+}
+
+.online-bar {
+  margin: 8px auto 0;
+  max-width: 520px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #1f4f45;
+  color: #bff5df;
+  font-size: 12px;
+}
+
+.online-bar[hidden] {
+  display: none;
+}
+
+.wait {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(12, 16, 30, 0.72);
+}
+
+.wait[hidden] {
+  display: none;
+}
+
+.wait-card {
+  width: min(100%, 360px);
+  padding: 22px 18px 18px;
+  border-radius: 18px;
+  background: #262f44;
+  text-align: center;
+  display: grid;
+  gap: 12px;
+}
+
+.wait-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+/* ---- 勝敗画面：相手の様子 ------------------------------------------------ */
+.result-note {
+  margin: 0;
+  min-height: 1em;
+  font-size: 13px;
+  color: #bff5df;
+}

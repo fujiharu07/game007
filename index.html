@@ -6,14 +6,49 @@
   <title>ぷちはじき — #007</title>
   <link rel="stylesheet" href="select.css">
   <link rel="stylesheet" href="battle.css">
+  <link rel="stylesheet" href="online.css">
 </head>
 <body>
   <main id="app">
-    <!-- キャラクター選択画面（起動時に最初に出す） -->
-    <section id="select-screen" class="screen" aria-labelledby="select-title">
+    <!-- メニュー（起動時に最初に出す） -->
+    <section id="menu-screen" class="screen menu" aria-labelledby="menu-title">
       <header class="top">
+        <h1 id="menu-title" class="menu-title">ぷちはじき</h1>
+        <p class="lead">3 体のチームで戦う、2.5D アクションバトル</p>
+      </header>
+      <div class="menu-card">
+        <button id="menu-cpu" class="btn btn-decide" type="button">CPU と対戦</button>
+        <p class="menu-sep">友だちとオンライン対戦（1 対 1）</p>
+        <button id="menu-host" class="btn btn-member" type="button">部屋を作る</button>
+        <form id="join-form" class="join" autocomplete="off">
+          <label for="join-code" class="join-label">部屋に入る（パスを入力）</label>
+          <div class="join-row">
+            <input id="join-code" class="join-input" type="text" inputmode="text" maxlength="8"
+              autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="例: K7MQA" aria-describedby="join-error">
+            <button id="join-btn" class="btn btn-join" type="submit">入る</button>
+          </div>
+          <p id="join-error" class="join-error" role="alert"></p>
+        </form>
+      </div>
+    </section>
+
+    <!-- オンライン対戦：部屋の待機・接続中・エラーの表示 -->
+    <section id="lobby-screen" class="screen lobby" aria-labelledby="lobby-title" hidden>
+      <div class="lobby-card">
+        <p id="lobby-title" class="lobby-title"></p>
+        <p id="lobby-code" class="room-code" hidden></p>
+        <p id="lobby-status" class="lobby-status" role="status"></p>
+        <button id="lobby-back" class="btn btn-back" type="button">メニューへ</button>
+      </div>
+    </section>
+
+    <!-- キャラクター選択画面 -->
+    <section id="select-screen" class="screen" aria-labelledby="select-title" hidden>
+      <header class="top">
+        <button id="select-back" class="back-link" type="button">← メニューへ</button>
         <h1 id="select-title">ぷちはじき</h1>
         <p class="lead">3 体えらんで、出撃順を決めよう</p>
+        <p id="online-bar" class="online-bar" role="status" hidden></p>
       </header>
 
       <div class="layout">
@@ -56,6 +91,14 @@
       <footer class="decide-bar">
         <button id="decide" class="btn btn-decide" type="button" disabled>決定</button>
       </footer>
+
+      <!-- オンライン対戦：自分が決定してから、相手が決定するまで -->
+      <div id="online-wait" class="wait" hidden>
+        <div class="wait-card" role="dialog" aria-labelledby="wait-title">
+          <p id="wait-title" class="wait-title">相手の決定を待っています…</p>
+          <button id="wait-cancel" class="btn btn-back" type="button">選び直す</button>
+        </div>
+      </div>
     </section>
   </main>
 
@@ -97,15 +140,21 @@
       <div class="result-card" role="dialog" aria-labelledby="result-title">
         <p id="result-title" class="result-title"></p>
         <p id="result-sub" class="result-sub"></p>
+        <p id="result-note" class="result-note" role="status"></p>
         <button id="again" class="btn btn-decide" type="button">もう一度</button>
         <button id="to-select" class="btn btn-back" type="button">選択画面へ</button>
       </div>
     </div>
   </section>
+  <!-- オンライン対戦の通信（PeerJS）。版を固定し、中身が変わっていないことを integrity で確かめる -->
+  <script src="https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js"
+    integrity="sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu" crossorigin="anonymous"></script>
   <script src="characters.js"></script>
   <script src="battle-sim.js"></script>
   <script src="battle-input.js"></script>
   <script src="battle.js"></script>
   <script src="select.js"></script>
+  <script src="net.js"></script>
+  <script src="online.js"></script>
 </body>
 </html>
