@@ -1,0 +1,156 @@
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: #1d2433;
+  color: #f4f1e8;
+  font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
+  overflow: hidden;
+  /* スマホで引っぱったときにページが動いたり選択されたりしないようにする */
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+#app {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: max(8px, env(safe-area-inset-top)) 8px max(8px, env(safe-area-inset-bottom));
+  gap: 6px;
+}
+
+#hud {
+  width: 100%;
+  max-width: 480px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 14px;
+}
+
+#team-hp {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+#team-hp .label {
+  white-space: nowrap;
+}
+
+.bar {
+  flex: 1;
+  height: 12px;
+  border-radius: 6px;
+  background: #3a4459;
+  overflow: hidden;
+}
+
+.fill {
+  height: 100%;
+  width: 100%;
+  background: #6fd28b;
+  transition: width 0.25s, background-color 0.25s;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+#turn-info {
+  white-space: nowrap;
+}
+
+#stage {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#field {
+  display: block;
+  border-radius: 12px;
+  touch-action: none;
+  cursor: grab;
+}
+
+#field.aiming {
+  cursor: grabbing;
+}
+
+#overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(15, 18, 28, 0.6);
+}
+
+#overlay[hidden] {
+  display: none;
+}
+
+.panel {
+  background: #f4f1e8;
+  color: #1d2433;
+  border-radius: 14px;
+  padding: 20px 28px;
+  text-align: center;
+  min-width: 220px;
+}
+
+.result {
+  margin: 0 0 6px;
+  font-size: 30px;
+  font-weight: 800;
+}
+
+.sub {
+  margin: 0 0 16px;
+  font-size: 14px;
+}
+
+#retry {
+  font: inherit;
+  font-size: 17px;
+  font-weight: 700;
+  padding: 10px 26px;
+  border: 0;
+  border-radius: 999px;
+  background: #ff8a3d;
+  color: #fff;
+  cursor: pointer;
+}
+
+#hint {
+  margin: 0;
+  font-size: 12px;
+  opacity: 0.75;
+  text-align: center;
+  max-width: 480px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
