@@ -187,7 +187,7 @@ body.in-battle {
   width: 100%;
   height: 100%;
   display: block;
-  cursor: crosshair;
+  cursor: pointer;
 }
 
 .banner {
@@ -236,6 +236,7 @@ body.in-battle {
 .pc-hint {
   margin: 0;
   font-size: 13px;
+  line-height: 1.9;
   opacity: 0.85;
 }
 
@@ -254,7 +255,7 @@ kbd {
 }
 
 .stick,
-.act-btn.attack {
+.act-btn.jump {
   display: none;
 }
 
@@ -365,15 +366,33 @@ kbd {
   pointer-events: none;
 }
 
-.battle.touch .act-btn.attack {
+.battle.touch .act-btn.jump {
   display: grid;
   place-items: center;
   width: 84px;
   height: 84px;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #ff9b6b 0%, #e2552a 100%);
-  box-shadow: 0 4px 0 #9c3415;
-  font-size: 17px;
+  background: radial-gradient(circle at 35% 30%, #7fd8ff 0%, #2f8fd8 100%);
+  box-shadow: 0 4px 0 #1b5e96;
+  font-size: 15px;
+}
+
+/* スマホでは、ボタン以外の画面をタップすると通常攻撃。そのことを操作部の上に小さく出す */
+.touch-hint {
+  display: none;
+}
+
+.battle.touch .touch-hint {
+  display: block;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 4px;
+  margin: 0;
+  text-align: center;
+  font-size: 11px;
+  opacity: 0.7;
+  pointer-events: none;
 }
 
 .battle.touch .act-btn.skill {
