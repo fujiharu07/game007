@@ -16,20 +16,25 @@
   };
 
   // stats の単位
-  //   moveSpeed: 移動速度（論理 px/秒）
+  //   moveSpeed: 移動速度の基準（論理 px/秒）。横から見たバトルでは、これに 1.4 を掛けた速さで走る
   //   attack: 通常攻撃 1 発の威力（クリスタルを削る量の基準値。100 でちょうど 1 個）
-  //   attackRange: 通常攻撃の届く距離（論理 px）
+  //   attackRange: 通常攻撃の届く距離（論理 px。体の前の端から）
   //   attackInterval: 通常攻撃の間隔（秒）
   //   skillPower: スキルの威力（attack と同じ基準）
   //   skillCooldown: スキルを再び使えるまでの時間（秒）
   //
   // normal.type / skill.type は技の動き方、params はその技だけが使う値（単位は論理 px・秒）。
-  //   melee: 目の前を殴る        multi: 目の前を params.hits 回、params.gap 秒おきに引っかく
-  //   shot:  まっすぐ飛ぶ弾      lob:   山なりに飛び、落ちた所で params.splash の範囲に当たる
+  // 技はすべて、キャラが向いている左右の向きに出る。
+  //   melee: 目の前を殴る        multi: 目の前を params.hits 回、params.gap 秒おきに引っかく（kb・angle は 1 発ごと）
+  //   shot:  まっすぐ飛ぶ弾      lob:   山なりに飛び、床か相手に当たった所で params.splash の範囲に当たる
   //   beam:  一瞬で届く細い光線
-  //   dash:  前へ突進して通り道の相手をはね飛ばす   ring:  まわりに当てて押し返す
-  //   vine:  前方の帯に当てて足止めする            spread: params.count 発を扇状に撃つ
+  //   dash:  前へ空中でもまっすぐ突進して、通り道の相手をはね飛ばす（復帰にも使える）
+  //   ring:  まわりに当てて押し返す
+  //   vine:  足元の地面から前へツタを伸ばし、その帯（長さ length・高さ width）にいる相手を足止めする
+  //   spread: params.count 発を扇状（上下に params.spread ラジアン）に撃つ
   //   shade: 消えてから相手の背後に出て斬る
+  // ふっとび：params.kb（または knockback）が基本の強さ（px/秒）、params.angle が水平から上への角度（度）。
+  //   当たった側の残りクリスタルが少ないほど、この強さに最大 1.6 倍まで掛かって遠くへ飛ぶ。
   // 動きの実装は battle-sim.js にある。
   // 属性の有利・不利はまだ入れない。
   const CHARACTERS = [
@@ -44,13 +49,13 @@
         name: "ひのこパンチ",
         desc: "目の前の相手を、炎をまとった拳でなぐる。近い距離の連打が得意。",
         type: "melee",
-        params: {},
+        params: { kb: 230, angle: 35 },
       },
       skill: {
         name: "バーニングダッシュ",
-        desc: "炎の尾を引いて前へ一直線に突進し、通り道の相手をはね飛ばす。",
+        desc: "炎の尾を引いて前へ一直線に突進し、通り道の相手をはね飛ばす。空中でも使える。",
         type: "dash",
-        params: { speed: 640, time: 0.34, knockback: 360 },
+        params: { speed: 640, time: 0.34, knockback: 560, angle: 32 },
       },
       stats: { moveSpeed: 155, attack: 36, attackRange: 46, attackInterval: 0.55, skillPower: 110, skillCooldown: 7 },
     },
@@ -65,13 +70,13 @@
         name: "あわしずくショット",
         desc: "水のたまを 1 発飛ばす。遠くの相手にも届く。",
         type: "shot",
-        params: { speed: 380, radius: 9 },
+        params: { speed: 380, radius: 9, kb: 150, angle: 20 },
       },
       skill: {
         name: "うずしおリング",
         desc: "自分のまわりに渦を起こし、近くの相手を巻きこんで押し返す。",
         type: "ring",
-        params: { radius: 115, knockback: 460 },
+        params: { radius: 115, knockback: 520, angle: 55 },
       },
       stats: { moveSpeed: 140, attack: 26, attackRange: 220, attackInterval: 0.75, skillPower: 90, skillCooldown: 8 },
     },
@@ -86,11 +91,11 @@
         name: "どんぐりスロー",
         desc: "かたいどんぐりを山なりに投げる。少し遅いが重い一撃。",
         type: "lob",
-        params: { splash: 30, peak: 70 },
+        params: { splash: 30, kb: 300, angle: 55 },
       },
       skill: {
         name: "からみツタ",
-        desc: "地面からツタを伸ばし、前方の相手の足をしばらく止める。",
+        desc: "足元の地面からツタを伸ばし、前方の相手の足をしばらく止める。",
         type: "vine",
         params: { length: 190, width: 70, delay: 0.3, life: 1.1, rootTime: 1.6 },
       },
@@ -107,13 +112,13 @@
         name: "きらめきビーム",
         desc: "細い光線を短く撃つ。出が早く、すばやく何度も撃てる。",
         type: "beam",
-        params: { width: 6 },
+        params: { width: 6, kb: 120, angle: 15 },
       },
       skill: {
         name: "プリズムスター",
-        desc: "光の星を 3 方向へ放ち、広い範囲の相手をまとめて撃ち抜く。",
+        desc: "光の星を前の 3 方向（ななめ上・まっすぐ・ななめ下）へ放ち、広い範囲を撃ち抜く。",
         type: "spread",
-        params: { count: 3, spread: 0.42, speed: 430, range: 330, radius: 12 },
+        params: { count: 3, spread: 0.42, speed: 430, range: 330, radius: 12, kb: 330, angle: 35 },
       },
       stats: { moveSpeed: 160, attack: 16, attackRange: 140, attackInterval: 0.55, skillPower: 80, skillCooldown: 8 },
     },
@@ -128,13 +133,13 @@
         name: "シャドウクロー",
         desc: "かげの爪で引っかく。2 回つづけて当たる。",
         type: "multi",
-        params: { hits: 2, gap: 0.32 },
+        params: { hits: 2, gap: 0.32, kb: [70, 260], angle: [10, 40] },
       },
       skill: {
         name: "かげわたり",
         desc: "かげの中にもぐって少しのあいだ消え、出たところで相手を切り裂く。",
         type: "shade",
-        params: { hideTime: 0.55, slashRange: 75, behind: 44 },
+        params: { hideTime: 0.55, slashRange: 75, behind: 44, kb: 600, angle: 40 },
       },
       stats: { moveSpeed: 150, attack: 25, attackRange: 50, attackInterval: 0.7, skillPower: 110, skillCooldown: 9 },
     },
@@ -145,10 +150,12 @@
   }
 
   // ---- 描画 ------------------------------------------------------------
-  // 斜め見下ろし（2.5D）の画面に置く前提で描く。
   // (x, y) は「足元の中心」。影を足元に落とし、体はその上に乗せる。
   // size は体の幅のおおよその目安（論理 px）。
-  function drawCharacter(ctx, ch, x, y, size, t = 0) {
+  // opts.shadow: 足元の影を描くか（既定 true。横から見たバトルでは、影は描画側が地面に落とす）
+  // opts.look: 顔を左右どちらへ寄せるか（-1〜1。向いている向きを見せる。既定 0 = 正面）
+  function drawCharacter(ctx, ch, x, y, size, t = 0, opts = {}) {
+    const look = opts.look || 0;
     const r = size / 2;
     // ゆっくり上下にはずむ（影は動かさないので浮いて見える）
     const bob = Math.sin(t * 2.4) * r * 0.05;
@@ -156,16 +163,18 @@
 
     ctx.save();
 
-    // 足元の影：見下ろし角度に合わせて横長の楕円にする
-    ctx.fillStyle = "rgba(0, 0, 0, 0.28)";
-    ctx.beginPath();
-    ctx.ellipse(x, y, r * 0.85, r * 0.28, 0, 0, Math.PI * 2);
-    ctx.fill();
+    // 足元の影：横長の楕円
+    if (opts.shadow !== false) {
+      ctx.fillStyle = "rgba(0, 0, 0, 0.28)";
+      ctx.beginPath();
+      ctx.ellipse(x, y, r * 0.85, r * 0.28, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // 属性ごとの背面パーツ（体より奥にあるもの）
     drawBackPart(ctx, ch, x, cy, r, t);
 
-    // 足（2 本の小さな楕円。見下ろしなので少しつぶす）
+    // 足（2 本の小さな楕円）
     ctx.fillStyle = ch.accent;
     for (const dx of [-0.38, 0.38]) {
       ctx.beginPath();
@@ -194,8 +203,8 @@
     // 属性ごとの前面パーツ（体より手前にあるもの）
     drawFrontPart(ctx, ch, x, cy, r, t);
 
-    // 顔：見下ろしなので、体の中心より少し下に置く
-    drawFace(ctx, ch, x, cy + r * 0.12, r);
+    // 顔：体の中心より少し下に置き、向いている向きへ少し寄せる
+    drawFace(ctx, ch, x + look * r * 0.22, cy + r * 0.12, r);
 
     ctx.restore();
   }
