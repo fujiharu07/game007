@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>ぷちはじき — #007</title>
   <link rel="stylesheet" href="select.css">
+  <link rel="stylesheet" href="battle.css">
 </head>
 <body>
   <main id="app">
@@ -56,19 +57,55 @@
         <button id="decide" class="btn btn-decide" type="button" disabled>決定</button>
       </footer>
     </section>
-
-    <!-- 決定後の確認画面。バトル本体は次のタスクで作る -->
-    <section id="confirm-screen" class="screen" aria-labelledby="confirm-title" hidden>
-      <header class="top">
-        <h1 id="confirm-title">このチームで出撃！</h1>
-        <p class="lead">出撃順と HP（クリスタル 5 個）は、バトルでそのまま持ち越されます</p>
-      </header>
-      <ol id="confirm-list" class="confirm-list"></ol>
-      <p class="coming-soon">バトルは準備中です</p>
-      <button id="back" class="btn btn-back" type="button">キャラクター選択へ戻る</button>
-    </section>
   </main>
+
+  <!-- バトル画面。画面いっぱいに固定して出す -->
+  <section id="battle-screen" class="battle" aria-label="バトル" hidden>
+    <header class="hud">
+      <div id="hud-0" class="team-panel">
+        <div class="tp-head"><span class="tp-tag"></span><span class="tp-name"></span></div>
+        <div class="tp-crystals" aria-label="のこりクリスタル"></div>
+        <ol class="tp-bench" aria-label="出撃順"></ol>
+      </div>
+      <div class="hud-vs">VS</div>
+      <div id="hud-1" class="team-panel right">
+        <div class="tp-head"><span class="tp-tag"></span><span class="tp-name"></span></div>
+        <div class="tp-crystals" aria-label="のこりクリスタル"></div>
+        <ol class="tp-bench" aria-label="出撃順"></ol>
+      </div>
+    </header>
+
+    <div id="battle-stage" class="stage">
+      <canvas id="battle-canvas"></canvas>
+      <p id="battle-banner" class="banner" hidden></p>
+    </div>
+
+    <footer class="controls">
+      <div id="stick" class="stick" aria-hidden="true"><div class="stick-knob"></div></div>
+      <p class="pc-hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移動　<kbd>クリック</kbd> 通常攻撃　<kbd>E</kbd> スキル</p>
+      <div class="act-buttons">
+        <button id="skill-btn" class="act-btn skill" type="button">
+          <span class="skill-key">E</span>
+          <span class="skill-name"></span>
+          <span class="skill-cd"></span>
+        </button>
+        <button id="attack-btn" class="act-btn attack" type="button">攻撃</button>
+      </div>
+    </footer>
+
+    <div id="battle-result" class="result" hidden>
+      <div class="result-card" role="dialog" aria-labelledby="result-title">
+        <p id="result-title" class="result-title"></p>
+        <p id="result-sub" class="result-sub"></p>
+        <button id="again" class="btn btn-decide" type="button">もう一度</button>
+        <button id="to-select" class="btn btn-back" type="button">選択画面へ</button>
+      </div>
+    </div>
+  </section>
   <script src="characters.js"></script>
+  <script src="battle-sim.js"></script>
+  <script src="battle-input.js"></script>
+  <script src="battle.js"></script>
   <script src="select.js"></script>
 </body>
 </html>
