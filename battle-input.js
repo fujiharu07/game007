@@ -7,8 +7,7 @@
 // いまある入力元
 //   createLocalController … この端末のキーボード・マウス・タッチ
 //   createCpuController   … CPU の判断
-// オンライン対戦では、相手側をたとえば次のようなものに差し替える。
-//   { poll: () => 最後にネットから届いた相手の入力 }
+//   createRemoteController … ネット越しに届いた相手の入力（オンライン対戦のホスト側で使う）
 "use strict";
 
 (() => {
@@ -20,6 +19,8 @@
   // opts.canvas: マウスで狙う・クリックで攻撃する対象
   // opts.screenToWorld(clientX, clientY): 画面の位置を床の座標に直す（描画側が持つ）
   // opts.stick / opts.attackButton / opts.skillButton: スマホ用の画面上の操作部品
+  // opts.mirror: 画面を左右反転して描いているとき true（オンライン対戦のゲスト）。
+  //   キーとスティックは「画面の向き」なので、床の座標へ直すときに左右を入れ替える
   function createLocalController(opts) {
     const keys = new Set();
     let mouseHeld = false;
@@ -169,6 +170,7 @@
         mx /= l;
         my /= l;
       }
+      if (opts.mirror) mx = -mx;
 
       // 狙い：マウスを使っていればマウスの位置へ。そうでなければ（スマホ・キーボードだけ）相手へ自動で向ける
       let aim = null;
@@ -327,5 +329,41 @@
     return { poll, dispose() {} };
   }
 
-  P.BattleInput = { createLocalController, createCpuController, neutral };
+  // ---- ネット越しの相手 ---------------------------------------------------
+  // 相手の端末は自分のティック番号（n）つきで、1 ティックごとに入力を送ってくる。
+  // ここでは「最後に届いた入力」を返す。ただし、攻撃・スキルの押した瞬間は、
+  // 2 つの入力がこちらの 1 ティックのあいだに続けて届いても消えないよう、次に poll されるまで覚えておく。
+  // 狙い（aim）は送る側が自分の画面を見て決めたものを、そのまま使う。
+  // 相手のタブが裏に回ると入力が届かなくなるので、しばらく届かなければ手を離したものとして扱う。
+  const REMOTE_STALE_MS = 300;
+  function createRemoteController() {
+    let last = neutral();
+    let lastAt = 0;
+    let lastN = -1;
+    let pendingAttack = false;
+    let pendingSkill = false;
+
+    return {
+      // n: 相手のティック番号。古いもの・同じものは捨てる
+      push(n, input) {
+        if (!Number.isFinite(n) || n <= lastN || !input || typeof input !== "object") return;
+        lastN = n;
+        last = input;
+        lastAt = performance.now();
+        if (input.attack) pendingAttack = true;
+        if (input.skill) pendingSkill = true;
+      },
+      poll() {
+        if (performance.now() - lastAt > REMOTE_STALE_MS) last = neutral();
+        // 形の不正は sim の sanitize がそろえる（不正対策ではなく、壊れた値で止まらないためのもの）
+        const out = { move: last.move, aim: last.aim, attack: !!last.attack || pendingAttack, skill: pendingSkill };
+        pendingAttack = false;
+        pendingSkill = false;
+        return out;
+      },
+      dispose() {},
+    };
+  }
+
+  P.BattleInput = { createLocalController, createCpuController, createRemoteController, neutral };
 })();

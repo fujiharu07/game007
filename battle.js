@@ -5,19 +5,27 @@
 //   battle-sim.js   … 入力を受け取って状態を進める（描画や DOM に触らない）
 //   battle.js       … ここ。経過時間を固定ティックに刻んで sim を進め、状態を描くだけ
 // 描画で使う粒子や文字の演出は、ここだけが持つ見た目用の値で、sim の状態には入れない。
+//
+// 遊び方（mode）は 3 つ。sim を回すのは cpu と host だけで、ゲストは sim を回さない（ホストが正）。
+//   cpu   … この端末で sim を回す。相手は CPU
+//   host  … この端末で sim を回す。相手の入力はネットから届く。状態のスナップショットを相手へ配る
+//   guest … 自分の入力をティック番号つきで送り、届いたスナップショットを補間して描くだけ
+// 描画・HUD は「自分の側（b.me）」から見た形にする。ゲストは side 1 なので、左右を反転して自分を左に置く。
 "use strict";
 
 (() => {
   const P = window.PUCHI;
   const S = P.BattleSim;
-  const { createLocalController, createCpuController } = P.BattleInput;
+  const { createLocalController, createCpuController, createRemoteController } = P.BattleInput;
 
   const MAX_FRAME = 0.25; // 1 フレームで進める時間の上限（タブ復帰などで経過時間が跳ねたとき）
   const MAX_STEPS = 30; // 1 フレームで回すティックの上限
   const CHAR_SIZE = 42; // キャラの描画上の幅（論理 px）
   const MIN_CHAR_PX = 30; // スマホでも小さくなりすぎないように、画面上の最小の幅
-  const SIDE_COLOR = ["#5fd4ff", "#ff5f6d"];
-  const SIDE_TAG = ["あなた", "CPU"];
+  const SIDE_COLOR = ["#5fd4ff", "#ff5f6d"]; // [自分, 相手]
+  const SNAP_EVERY = 2; // ホストは 2 ティックごと（30Hz）にスナップショットを配る
+  const INTERP_DELAY = 6; // ゲストは、届いた最新より 6 ティック（0.1 秒）前を描く。その間を補間でつなぐ
+  const MAX_SNAPS = 90; // ゲストがためておくスナップショットの上限
 
   const $ = (id) => document.getElementById(id);
   const screenEl = $("battle-screen");
@@ -32,39 +40,79 @@
   const hudEls = [$("hud-0"), $("hud-1")];
 
   // 画面への写し方。床の (x, y) を、横はそのまま、縦は tilt 倍に潰して斜め見下ろしに見せる
-  const view = { s: 1, ox: 0, oy: 0, tilt: 0.55, w: 0, h: 0, dpr: 1, charScale: 1 };
+  const view = { s: 1, ox: 0, oy: 0, tilt: 0.55, w: 0, h: 0, dpr: 1, charScale: 1, flip: false };
   let floorCache = null;
   let b = null; // 実行中のバトル
 
   // ---- 開始・終了 -------------------------------------------------------
-  function startBattle(team) {
+  // team: この端末で選んだチーム（select.js の形）
+  // opts（オンライン対戦のときだけ。CPU 戦は省略）:
+  //   mode: "host" | "guest"
+  //   teams: [[ホストの 3 体], [ゲストの 3 体]]（出撃順。ホストが決めて両者に配ったもの）
+  //   send(msg): 相手へ送る
+  //   onAgain(), onExit(): 勝敗画面の 2 つのボタン（再戦・メニューへ）
+  function startBattle(team, opts = {}) {
     stopBattle();
-    const mine = team.members
-      .slice()
-      .sort((a, c) => a.order - c.order)
-      .map((m) => m.id);
-    const cpu = pickCpuTeam();
-    const state = S.createBattle([mine, cpu]);
+    const mode = opts.mode || "cpu";
+    const me = mode === "guest" ? 1 : 0;
+    let teams;
+    if (mode === "cpu") {
+      const mine = team.members
+        .slice()
+        .sort((a, c) => a.order - c.order)
+        .map((m) => m.id);
+      teams = [mine, pickCpuTeam()];
+    } else {
+      teams = opts.teams;
+    }
+    // ゲストにとっては、ホストのスナップショットが届くまでの「最初の絵」にだけ使う
+    const state = S.createBattle(teams);
 
     document.body.classList.add("in-battle");
     screenEl.hidden = false;
     resultEl.hidden = true;
     screenEl.classList.toggle("touch", prefersTouch());
+    view.flip = me === 1;
+
+    const local = createLocalController({
+      canvas,
+      screenToWorld,
+      stick: stickEl,
+      attackButton: attackBtn,
+      skillButton: skillBtn,
+      mirror: view.flip,
+    });
+    // side ごとの入力元（sim を回す cpu / host だけが使う）
+    let inputs = null;
+    let remote = null;
+    if (mode === "cpu") {
+      // 相手側の入力元は CPU
+      inputs = [local, createCpuController({ seed: (Math.random() * 0xffffffff) >>> 0 })];
+    } else if (mode === "host") {
+      // 相手側の入力元は、ネット越しに届いたゲストの入力
+      remote = createRemoteController();
+      inputs = [local, remote];
+    }
 
     b = {
       team,
+      opts,
+      mode,
+      me,
+      foeTag: mode === "cpu" ? "CPU" : "あいて",
+      foeLabel: mode === "cpu" ? "CPU" : "RIVAL",
       state,
-      controllers: [
-        createLocalController({
-          canvas,
-          screenToWorld,
-          stick: stickEl,
-          attackButton: attackBtn,
-          skillButton: skillBtn,
-        }),
-        // ★ 相手側の入力元。オンライン対戦では、ここを「ネット越しに届いた相手の入力を返すもの」に差し替える
-        createCpuController({ seed: (Math.random() * 0xffffffff) >>> 0 }),
-      ],
+      local,
+      inputs,
+      remote,
+      controllers: inputs || [local], // 後片付け（dispose）するもの
+      sentTick: -SNAP_EVERY, // host: 最後にスナップショットを配ったティック
+      sentOver: false,
+      outEvents: [], // host: 次のスナップショットに載せる出来事
+      seq: 0, // guest: 送った入力のティック番号
+      snaps: [], // guest: 届いたスナップショット（古い順）
+      renderTick: -1, // guest: いま描いているホストのティック（小数）
+      lastSnapTick: -1,
       last: performance.now(),
       acc: 0,
       fx: [],
@@ -87,7 +135,12 @@
     b = null;
     screenEl.hidden = true;
     document.body.classList.remove("in-battle");
+    view.flip = false;
   }
+
+  // side の色・札を、この端末から見た「自分 / 相手」で決める
+  const persp = (side) => (b && side === b.me ? 0 : 1);
+  const sideColor = (side) => SIDE_COLOR[persp(side)];
 
   // CPU のチーム：5 体からランダムに 3 体（並び順もランダム）
   function pickCpuTeam() {
@@ -113,23 +166,125 @@
     if (elapsed > MAX_FRAME) elapsed = MAX_FRAME;
     b.acc += elapsed;
 
-    const st = b.state;
-    let steps = 0;
-    while (b.acc >= S.TICK && steps < MAX_STEPS) {
-      const inputs = b.controllers.map((c, side) => c.poll(st, side, S.TICK));
-      S.step(st, inputs, S.TICK);
-      for (const e of S.drainEvents(st)) onEvent(e);
-      b.acc -= S.TICK;
-      steps++;
-    }
-    if (steps >= MAX_STEPS) b.acc = 0;
+    if (b.mode === "guest") guestTick(elapsed);
+    else simTick();
+    if (!b) return; // 送信に失敗して切断扱いになると、その場でバトルが閉じられる
 
+    const st = b.state;
     updateFx(elapsed);
     render(now / 1000);
     updateHud();
     updateBanner();
     if (st.phase === "over" && resultEl.hidden) showResult();
     b.raf = requestAnimationFrame(frame);
+  }
+
+  // cpu / host：たまった時間ぶん sim を進める
+  function simTick() {
+    const st = b.state;
+    let steps = 0;
+    while (b.acc >= S.TICK && steps < MAX_STEPS) {
+      const inputs = b.inputs.map((c, side) => c.poll(st, side, S.TICK));
+      S.step(st, inputs, S.TICK);
+      for (const e of S.drainEvents(st)) {
+        onEvent(e);
+        if (b.mode === "host") b.outEvents.push(e);
+      }
+      b.acc -= S.TICK;
+      steps++;
+    }
+    if (steps >= MAX_STEPS) b.acc = 0;
+
+    if (b.mode === "host") {
+      const over = st.phase === "over";
+      if (st.tick - b.sentTick >= SNAP_EVERY || (over && !b.sentOver)) {
+        b.sentTick = st.tick;
+        if (over) b.sentOver = true;
+        // 小数は 2 桁に丸めて小さくする（1 メッセージ 16KB の上限に余裕をもたせる）。丸めは見た目だけに効き、
+        // ホストの sim の状態はそのまま
+        const snap = JSON.parse(JSON.stringify({ t: "snap", tick: st.tick, s: st, ev: b.outEvents }, roundNum));
+        b.outEvents = [];
+        b.opts.send(snap);
+      }
+    }
+  }
+
+  function roundNum(_k, v) {
+    return typeof v === "number" && !Number.isInteger(v) ? Math.round(v * 100) / 100 : v;
+  }
+
+  // guest：1 ティックごとに自分の入力を送り、届いたスナップショットから今の絵を作る
+  function guestTick(elapsed) {
+    let steps = 0;
+    while (b.acc >= S.TICK && steps < MAX_STEPS) {
+      // 狙い（aim）は、この端末に見えている状態をもとにここで決めて送る
+      const inp = b.local.poll(b.state, b.me, S.TICK);
+      b.seq++;
+      b.opts.send({ t: "in", n: b.seq, i: JSON.parse(JSON.stringify(inp, roundNum)) });
+      if (!b) return;
+      b.acc -= S.TICK;
+      steps++;
+    }
+    if (steps >= MAX_STEPS) b.acc = 0;
+
+    const q = b.snaps;
+    if (!q.length) return;
+    const newest = q[q.length - 1].tick;
+    const target = newest - INTERP_DELAY;
+    if (b.renderTick < 0) b.renderTick = target;
+    b.renderTick += elapsed / S.TICK;
+    // 届く間隔のゆらぎに合わせて、描く時刻を少しずつ目標へ寄せる。大きくずれたら（タブ復帰など）一気に合わせる
+    const err = target - b.renderTick;
+    if (Math.abs(err) > 30) b.renderTick = target;
+    else b.renderTick += err * Math.min(1, elapsed * 2);
+
+    // 描く時刻を過ぎたスナップショットの出来事を、演出に回す
+    for (const sn of q) {
+      if (sn.tick > b.renderTick) break;
+      if (sn.done) continue;
+      sn.done = true;
+      for (const e of sn.ev) onEvent(e);
+    }
+    // 補間に使う 2 つ（描く時刻の直前と直後）より古いものは捨てる
+    while (q.length >= 2 && q[1].tick <= b.renderTick) q.shift();
+
+    const a = q[0];
+    const c = q[1];
+    b.state = c && b.renderTick > a.tick ? lerpState(a.s, c.s, Math.min(1, (b.renderTick - a.tick) / (c.tick - a.tick))) : a.s;
+  }
+
+  // 2 つのスナップショットのあいだを補間した、描画用の状態を作る（位置と時刻だけ。ほかは古い方のまま）
+  function lerpState(a, c, u) {
+    const mix = (p, q) => p + (q - p) * u;
+    const sides = a.sides.map((sa, i) => {
+      const fa = sa.fighter;
+      const fc = c.sides[i] && c.sides[i].fighter;
+      // 交代・瞬間移動（かげわたり）をまたぐときは補間しない
+      if (!fa || !fc || fa.id !== fc.id || fa.mi !== fc.mi || Math.hypot(fc.x - fa.x, fc.y - fa.y) > 60) return sa;
+      return { ...sa, fighter: { ...fa, x: mix(fa.x, fc.x), y: mix(fa.y, fc.y) } };
+    });
+    const byId = new Map(c.projectiles.map((p) => [p.id, p]));
+    const projectiles = a.projectiles.map((p) => {
+      const q = byId.get(p.id);
+      return q ? { ...p, x: mix(p.x, q.x), y: mix(p.y, q.y), z: mix(p.z || 0, q.z || 0) } : p;
+    });
+    return { ...a, time: mix(a.time, c.time), sides, projectiles };
+  }
+
+  // ---- ネットから届いたもの（online.js が渡す） ----------------------------
+  // host：ゲストの入力
+  function receiveInput(msg) {
+    if (!b || b.mode !== "host" || !msg) return;
+    b.remote.push(msg.n, msg.i);
+  }
+
+  // guest：ホストのスナップショット
+  function receiveSnapshot(msg) {
+    if (!b || b.mode !== "guest" || !msg || !msg.s || !Number.isFinite(msg.tick)) return;
+    if (msg.tick <= b.lastSnapTick) return;
+    b.lastSnapTick = msg.tick;
+    b.snaps.push({ tick: msg.tick, s: msg.s, ev: Array.isArray(msg.ev) ? msg.ev : [], done: false });
+    if (b.snaps.length > MAX_SNAPS) b.snaps.splice(0, b.snaps.length - MAX_SNAPS);
   }
 
   // タブを離れている間は rAF が止まる。戻ったときに離れていた時間をまとめて進めない
@@ -257,13 +412,14 @@
     floorCache = null;
   }
 
-  const sx = (x) => view.ox + x * view.s;
+  const sx = (x) => view.ox + (view.flip ? -x : x) * view.s;
   const sy = (y, z = 0) => view.oy + (y * view.tilt - z) * view.s;
 
   function screenToWorld(clientX, clientY) {
     const r = canvas.getBoundingClientRect();
+    const x = (clientX - r.left - view.ox) / view.s;
     return {
-      x: (clientX - r.left - view.ox) / view.s,
+      x: view.flip ? -x : x,
       y: (clientY - r.top - view.oy) / (view.s * view.tilt),
     };
   }
@@ -357,7 +513,7 @@
     g.ellipse(view.ox, view.oy, 50 * view.s, 50 * view.tilt * view.s, 0, 0, Math.PI * 2);
     g.stroke();
     for (let s = 0; s < 2; s++) {
-      g.strokeStyle = SIDE_COLOR[s] + "88";
+      g.strokeStyle = sideColor(s) + "88";
       g.beginPath();
       g.ellipse(sx(s === 0 ? -170 : 170), sy(0), 26 * view.s, 26 * view.tilt * view.s, 0, 0, Math.PI * 2);
       g.stroke();
@@ -384,7 +540,7 @@
     const px = sx(f.x);
     const py = sy(f.y);
     const size = CHAR_SIZE * view.s * view.charScale;
-    const isMine = f.side === 0;
+    const isMine = f.side === b.me;
 
     let alpha = 1;
     if (f.down) alpha = Math.max(0, st.phaseT / S.PHASE_TIME.ko);
@@ -396,7 +552,7 @@
     ctx.globalAlpha = alpha;
 
     // 足元のチーム色の輪と、向いている向きの矢印
-    ctx.strokeStyle = SIDE_COLOR[f.side];
+    ctx.strokeStyle = sideColor(f.side);
     ctx.lineWidth = 2.5;
     ellipseAt(f.x, f.y, S.BODY_R + 4);
     ctx.stroke();
@@ -405,7 +561,7 @@
       const ay = f.y + f.face.y * (S.BODY_R + 12);
       const nx = -f.face.y;
       const ny = f.face.x;
-      ctx.fillStyle = SIDE_COLOR[f.side];
+      ctx.fillStyle = sideColor(f.side);
       ctx.beginPath();
       ctx.moveTo(sx(ax + f.face.x * 8), sy(ay + f.face.y * 8));
       ctx.lineTo(sx(ax + nx * 6), sy(ay + ny * 6));
@@ -452,8 +608,8 @@
       ctx.font = `800 ${Math.max(10, size * 0.28)}px system-ui, sans-serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "bottom";
-      ctx.fillStyle = SIDE_COLOR[f.side];
-      ctx.fillText(isMine ? "YOU" : "CPU", px, top - 7);
+      ctx.fillStyle = sideColor(f.side);
+      ctx.fillText(isMine ? "YOU" : b.foeLabel, px, top - 7);
       const hp = S.memberOf(st, f).hp;
       const d = Math.max(3, size * 0.09);
       for (let i = 0; i < P.CRYSTAL_COUNT; i++) {
@@ -661,10 +817,14 @@
   }
 
   // ---- HUD（DOM） -------------------------------------------------------
+  // HUD は左が自分、右が相手
+  const hudSides = () => [b.me, 1 - b.me];
+
   function buildHud() {
-    b.state.sides.forEach((side, s) => {
-      const el = hudEls[s];
-      el.querySelector(".tp-tag").textContent = SIDE_TAG[s];
+    hudSides().forEach((s, i) => {
+      const side = b.state.sides[s];
+      const el = hudEls[i];
+      el.querySelector(".tp-tag").textContent = i === 0 ? "あなた" : b.foeTag;
       const crystals = el.querySelector(".tp-crystals");
       crystals.textContent = "";
       for (let i = 0; i < P.CRYSTAL_COUNT; i++) {
@@ -688,7 +848,7 @@
         bench.appendChild(li);
       });
     });
-    const ch = P.findCharacter(b.state.sides[0].fighter.id);
+    const ch = P.findCharacter(b.state.sides[b.me].fighter.id);
     skillBtn.querySelector(".skill-name").textContent = ch.skill.name;
     b.hudKey = "";
     b.skillKey = "";
@@ -699,8 +859,9 @@
     const key = st.sides.map((s) => `${s.active}:${s.members.map((m) => m.hp).join(",")}:${s.fighter.down}`).join("|");
     if (key !== b.hudKey) {
       b.hudKey = key;
-      st.sides.forEach((side, s) => {
-        const el = hudEls[s];
+      hudSides().forEach((s, i) => {
+        const side = st.sides[s];
+        const el = hudEls[i];
         const f = side.fighter;
         const ch = P.findCharacter(f.id);
         const hp = side.members[f.mi].hp;
@@ -720,11 +881,11 @@
         });
       });
       // 交代したら、スキルボタンの名前も今のキャラに合わせる
-      skillBtn.querySelector(".skill-name").textContent = P.findCharacter(st.sides[0].fighter.id).skill.name;
+      skillBtn.querySelector(".skill-name").textContent = P.findCharacter(st.sides[b.me].fighter.id).skill.name;
     }
 
     // スキルのクールダウン（自分の分だけ）
-    const me = st.sides[0].fighter;
+    const me = st.sides[b.me].fighter;
     const cd = P.findCharacter(me.id).stats.skillCooldown;
     const remain = me.skillCd;
     const label = remain > 0 ? remain.toFixed(1) : "";
@@ -766,19 +927,35 @@
   function showResult() {
     const st = b.state;
     const w = st.result.winner;
+    const outcome = w === null ? "draw" : w === b.me ? "win" : "lose";
     const title = $("result-title");
-    title.textContent = w === 0 ? "勝利！" : w === 1 ? "敗北…" : "引き分け";
-    resultEl.dataset.outcome = w === 0 ? "win" : w === 1 ? "lose" : "draw";
+    title.textContent = outcome === "win" ? "勝利！" : outcome === "lose" ? "敗北…" : "引き分け";
+    resultEl.dataset.outcome = outcome;
     const left = (s) => st.sides[s].members.reduce((n, m) => n + S.crystalsOf(m.hp), 0);
-    $("result-sub").textContent = `のこりクリスタル　あなた ${left(0)} ・ CPU ${left(1)}`;
+    $("result-sub").textContent = `のこりクリスタル　あなた ${left(b.me)} ・ ${b.foeTag} ${left(1 - b.me)}`;
+    const online = b.mode !== "cpu";
+    const again = $("again");
+    again.textContent = online ? "再戦する" : "もう一度";
+    again.disabled = false;
+    $("to-select").textContent = online ? "メニューへ" : "選択画面へ";
+    $("result-note").textContent = "";
     resultEl.hidden = false;
-    $("again").focus();
+    again.focus();
+  }
+
+  // オンライン対戦の勝敗画面に、相手の様子（再戦を待っている など）を出す
+  function setResultNote(text, againDisabled) {
+    $("result-note").textContent = text;
+    if (againDisabled !== undefined) $("again").disabled = againDisabled;
   }
 
   $("again").addEventListener("click", () => {
-    if (b) startBattle(b.team);
+    if (!b) return;
+    if (b.opts.onAgain) b.opts.onAgain();
+    else startBattle(b.team);
   });
   $("to-select").addEventListener("click", () => {
+    if (b && b.opts.onExit) return b.opts.onExit();
     stopBattle();
     if (P.showSelect) P.showSelect();
   });
@@ -796,6 +973,9 @@
 
   P.startBattle = startBattle;
   P.stopBattle = stopBattle;
+  P.battleReceiveInput = receiveInput;
+  P.battleReceiveSnapshot = receiveSnapshot;
+  P.battleResultNote = setResultNote;
   // 動作確認用：実行中のバトルの状態（なければ null）と、床の座標 → 画面の位置
   P.getBattleState = () => (b ? b.state : null);
   P.battleWorldToScreen = (x, y) => {
