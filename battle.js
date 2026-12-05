@@ -77,6 +77,7 @@
     const state = S.createBattle(teams);
 
     document.body.classList.add("in-battle");
+    lockZoom(true);
     screenEl.hidden = false;
     resultEl.hidden = true;
     screenEl.classList.toggle("touch", prefersTouch());
@@ -142,7 +143,17 @@
     b = null;
     screenEl.hidden = true;
     document.body.classList.remove("in-battle");
+    lockZoom(false);
     view.flip = false;
+  }
+
+  // バトル中だけ、viewport で拡大の上限を 1 倍にする。メニューで拡大したまま入っても等倍へ戻り、
+  // 連打中にページが拡大されない。メニュー・選択画面では元の viewport に戻し、拡大できるままにする
+  const viewportMeta = document.querySelector('meta[name="viewport"]');
+  const viewportBase = viewportMeta ? viewportMeta.content : "";
+  function lockZoom(on) {
+    if (!viewportMeta) return;
+    viewportMeta.content = on ? `${viewportBase}, maximum-scale=1, user-scalable=no` : viewportBase;
   }
 
   // side の色・札を、この端末から見た「自分 / 相手」で決める
@@ -1135,6 +1146,25 @@
       screenEl.classList.add("touch");
     }
   });
+
+  // スマホのブラウザによるページの拡大・長押しメニューを、バトル画面の上では止める。
+  // touch-action: none だけでは、iOS Safari のダブルタップ拡大・ピンチ（gesture）を防ぎきれないことがあるため、
+  // タッチそのものの既定動作を打ち消す。操作は pointer イベントで受けているので、これで攻撃やジャンプは消えない。
+  // 勝敗画面のボタンは click で動くので、そこだけは打ち消さない
+  const blockTouchDefault = (e) => {
+    if (e.target && e.target.closest && e.target.closest(".result button")) return;
+    if (e.cancelable) e.preventDefault();
+  };
+  for (const type of ["touchstart", "touchmove", "touchend"]) {
+    screenEl.addEventListener(type, blockTouchDefault, { passive: false });
+  }
+  screenEl.addEventListener("dblclick", (e) => e.preventDefault());
+  // iOS Safari のピンチ拡大（gesture* は Safari だけが出す）。バトル中だけ止め、メニューでは拡大できるままにする
+  for (const type of ["gesturestart", "gesturechange"]) {
+    document.addEventListener(type, (e) => {
+      if (b) e.preventDefault();
+    }, { passive: false });
+  }
 
   new ResizeObserver(() => {
     if (b) resize();
