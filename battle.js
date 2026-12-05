@@ -163,6 +163,17 @@
   const persp = (side) => (b && side === b.me ? 0 : 1);
   const sideColor = (side) => SIDE_COLOR[persp(side)];
 
+  // 技・弾の色は、出したキャラの色に合わせる（id がわからなければ白っぽい色）
+  const charColors = (id) => {
+    const ch = id && P.findCharacter(id);
+    return ch ? { main: ch.color, accent: ch.accent, id: ch.id } : { main: "#e8e8f0", accent: "#8a8aa0", id: "" };
+  };
+  // "#rrggbb" に不透明度を付ける
+  function rgba(hex, a) {
+    const n = parseInt(hex.slice(1), 16);
+    return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
+  }
+
   // CPU のチーム：5 体からランダムに 3 体（並び順もランダム）
   function pickCpuTeam() {
     const ids = P.CHARACTERS.map((c) => c.id);
@@ -330,6 +341,39 @@
           burst(e.x, e.y, "#9fe8ff", 8, 200, "shard", 120);
           floatText(e.x, e.y - 40, `-${e.crystalsBefore - e.crystalsAfter}`, "#9fe8ff", true);
         }
+        // 得意な属性で攻めた（ダメージ 1.2 倍）
+        if (e.adv) {
+          floatText(e.x, e.y - 72, "とくい属性！×1.2", "#ffd54a", true, "#7a2a10");
+          burst(e.x, e.y, "#ffd54a", 12, 230, "spark", 60);
+        }
+        break;
+      }
+      case "heal": {
+        const c = charColors(e.id);
+        floatText(e.x, e.y - 56, `かいふく +${(e.amount / S.HP_PER_CRYSTAL).toFixed(1)}`, "#b8ffb0", false, "#1f5a2a");
+        burst(e.x, e.y, "#b8ffb0", 14, 120, "spark", 90);
+        burst(e.x, e.y, c.main, 8, 90);
+        break;
+      }
+      case "block":
+        floatText(e.x, e.y - 50, "ガード！", "#ffffff", false, "#2a3a6a");
+        burst(e.x, e.y, "#e6f4ff", 10, 160);
+        break;
+      case "burst": {
+        // バリアがはじけた：輪の形に粒を飛ばす
+        const c = charColors(e.id);
+        for (let i = 0; i < 18; i++) {
+          const a = (i / 18) * Math.PI * 2;
+          b.fx.push({ kind: "spark", x: e.x, y: e.y, vx: Math.cos(a) * e.radius * 3, vy: Math.sin(a) * e.radius * 3, g: 0, t: 0, life: 0.3, color: i % 2 ? c.main : "#ffffff", size: 4 });
+        }
+        b.shake = Math.max(b.shake, 4);
+        break;
+      }
+      case "trap": {
+        const c = charColors(e.id);
+        burst(e.x, e.y - 10, c.main, 16, 220, "spark", 120);
+        burst(e.x, e.y - 10, "#ffffff", 8, 160, "spark", 80);
+        b.shake = Math.max(b.shake, 5);
         break;
       }
       case "skill": {
@@ -339,7 +383,7 @@
         break;
       }
       case "appear":
-        burst(e.x, e.y - 20, "#9a6be0", 16, 140);
+        burst(e.x, e.y - 20, charColors(e.id).main, 16, 140);
         break;
       case "land":
         burst(e.x, e.y, "#c79a5a", 8, 110, "spark", 80);
@@ -403,10 +447,13 @@
       if (!f || f.down) continue;
       const a = f.action;
       const mid = f.y - S.BODY_H / 2;
+      const c = charColors(f.id);
       if (a && a.kind === "dash" && Math.random() < 0.9) {
-        b.fx.push({ kind: "spark", x: f.x - a.dir * 10, y: mid + (Math.random() - 0.5) * 24, vx: -a.dir * 40, vy: -20, g: 0, t: 0, life: 0.35, color: Math.random() < 0.5 ? "#ffb347" : "#ff5a1f", size: 5 + Math.random() * 4 });
+        b.fx.push({ kind: "spark", x: f.x - a.dir * 10, y: mid + (Math.random() - 0.5) * 24, vx: -a.dir * 40, vy: -20, g: 0, t: 0, life: 0.35, color: Math.random() < 0.5 ? c.main : c.accent, size: 5 + Math.random() * 4 });
       } else if (a && a.kind === "shade" && f.hidden && Math.random() < 0.5) {
-        b.fx.push({ kind: "spark", x: f.x + (Math.random() - 0.5) * 24, y: mid + (Math.random() - 0.5) * 20, vx: 0, vy: -25, g: 0, t: 0, life: 0.5, color: "rgba(80, 50, 140, 0.8)", size: 6 });
+        b.fx.push({ kind: "spark", x: f.x + (Math.random() - 0.5) * 24, y: mid + (Math.random() - 0.5) * 20, vx: 0, vy: -25, g: 0, t: 0, life: 0.5, color: rgba(c.accent, 0.8), size: 6 });
+      } else if (a && a.kind === "rise" && Math.random() < 0.7) {
+        b.fx.push({ kind: "spark", x: f.x + (Math.random() - 0.5) * 20, y: f.y, vx: 0, vy: 60, g: 0, t: 0, life: 0.3, color: c.main, size: 4 + Math.random() * 3 });
       }
       if (f.stunT > 0 && Math.hypot(f.vx, f.vy) > 380 && Math.random() < 0.8) {
         b.fx.push({ kind: "smoke", x: f.x, y: mid, vx: 0, vy: 0, g: 0, t: 0, life: 0.45, color: "rgba(255, 255, 255, 0.7)", size: 7 + Math.random() * 4 });
@@ -490,9 +537,13 @@
     const u0 = Math.min(sx(R.left), sx(R.right)) - FRAME * view.s;
     ctx.drawImage(bgCache, u0, sy(R.top - FRAME), (R.right - R.left + FRAME * 2) * view.s, (R.bottom - R.top + FRAME * 2) * view.s);
 
-    for (const z of st.zones) drawVine(z, t);
+    for (const z of st.zones) {
+      if (z.kind === "trap") drawTrap(z, t);
+      else drawVine(z, t);
+    }
     for (const side of st.sides) drawShadow(side.fighter);
     for (const side of st.sides) drawRing(side.fighter);
+    for (const side of st.sides) drawBarrier(side.fighter, t);
     for (const side of st.sides) if (side.fighter) drawFighter(side.fighter, t);
     for (const pr of st.projectiles) drawProjectile(pr, t);
     for (const p of b.fx) drawFx(p);
@@ -728,20 +779,21 @@
     ctx.fill();
   }
 
-  // 渦（水のスキル）：体のまわりに広がる輪
+  // 渦（ring）・回復（heal）：体のまわりに広がる輪。色は出したキャラの色
   function drawRing(f) {
-    if (!f || !f.action || f.action.kind !== "ring") return;
+    if (!f || !f.action || (f.action.kind !== "ring" && f.action.kind !== "heal")) return;
     const a = f.action;
+    const c = charColors(f.id);
     const k = Math.min(1, a.t / 0.3);
     const fade = 1 - a.t / a.dur;
     const cx = sx(f.x);
     const cy = sy(f.y - S.BODY_H / 2);
     const r = a.radius * k * view.s;
-    ctx.fillStyle = `rgba(80, 170, 255, ${0.25 * fade})`;
+    ctx.fillStyle = a.kind === "heal" ? `rgba(160, 255, 170, ${0.22 * fade})` : rgba(c.main, 0.25 * fade);
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = `rgba(120, 210, 255, ${0.9 * fade})`;
+    ctx.strokeStyle = rgba(a.kind === "heal" ? "#9dffb0" : c.main, 0.9 * fade);
     ctx.lineWidth = Math.max(3, 7 * view.s);
     ctx.stroke();
     ctx.strokeStyle = `rgba(255, 255, 255, ${0.6 * fade})`;
@@ -751,6 +803,37 @@
       ctx.arc(cx, cy, r * (0.4 + i * 0.25), a.t * 9 + i * 2, a.t * 9 + i * 2 + 2.2);
       ctx.stroke();
     }
+  }
+
+  // バリア：体を包む泡。切れる間際は点滅する
+  function drawBarrier(f, t) {
+    if (!f || f.down || f.hidden || !(f.barrierT > 0)) return;
+    const c = charColors(f.id);
+    const p = P.findCharacter(f.id).skill.params || {};
+    if (f.barrierT < 0.5 && Math.floor(t * 12) % 2 === 0) return;
+    const cx = sx(f.x);
+    const cy = sy(f.y - S.BODY_H / 2);
+    const r = Math.max(30 * view.s * view.charScale, (S.BODY_H * 0.8) * view.s * view.charScale);
+    ctx.fillStyle = rgba(c.main, 0.18);
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.lineWidth = Math.max(2, 4 * view.s);
+    ctx.strokeStyle = rgba(c.main, 0.85);
+    ctx.stroke();
+    // はじける範囲の目安を薄く見せる
+    ctx.setLineDash([4, 6]);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = rgba(c.main, 0.35);
+    ctx.beginPath();
+    ctx.arc(cx, cy, (p.radius || 90) * view.s, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.7)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 0.8, -2.4 + Math.sin(t * 2) * 0.2, -1.6 + Math.sin(t * 2) * 0.2);
+    ctx.stroke();
   }
 
   function drawFighter(f, t) {
@@ -858,13 +941,14 @@
     const midY = sy(f.y - S.BODY_H * 0.55);
     if (a.kind === "punch") {
       const reach = ch.stats.attackRange;
-      ctx.fillStyle = `rgba(255, 140, 60, ${0.8 * (1 - k)})`;
+      ctx.fillStyle = rgba(ch.color, 0.8 * (1 - k));
       ctx.beginPath();
       ctx.arc(sx(f.x + a.dir * (HW + reach * 0.6)), midY, size * (0.25 + k * 0.3), 0, Math.PI * 2);
       ctx.fill();
     } else if (a.kind === "claw") {
       // 爪あとを当たるたびに描く
-      ctx.strokeStyle = `rgba(200, 160, 255, ${0.9 * (1 - (a.t % 0.32) / 0.32)})`;
+      const gap = (ch.normal.params && ch.normal.params.gap) || 0.32;
+      ctx.strokeStyle = rgba(ch.color, 0.9 * (1 - (a.t % gap) / gap));
       ctx.lineWidth = Math.max(2, size * 0.07);
       const cx = sx(f.x + a.dir * (HW + ch.stats.attackRange * 0.5));
       const flip = a.hi % 2 === 0 ? 1 : -1;
@@ -878,26 +962,44 @@
       const x0 = sx(f.x + a.dir * HW * 0.6);
       const x1 = sx(f.x + a.dir * (HW * 0.6 + a.len));
       ctx.lineCap = "round";
-      ctx.strokeStyle = `rgba(255, 230, 120, ${0.5 * (1 - k)})`;
-      ctx.lineWidth = Math.max(6, 14 * view.s);
+      const bw = ((ch.normal.params && ch.normal.params.width) || 6) / 6;
+      ctx.strokeStyle = rgba(ch.color, 0.55 * (1 - k));
+      ctx.lineWidth = Math.max(6, 14 * view.s * bw);
       ctx.beginPath();
       ctx.moveTo(x0, midY);
       ctx.lineTo(x1, midY);
       ctx.stroke();
       ctx.strokeStyle = `rgba(255, 255, 240, ${1 - k})`;
-      ctx.lineWidth = Math.max(2, 4 * view.s);
+      ctx.lineWidth = Math.max(2, 4 * view.s * bw);
       ctx.stroke();
     } else if (a.kind === "dash") {
       // 炎の尾：体の後ろに伸びる帯
       const g = ctx.createLinearGradient(sx(f.x - a.dir * 90), 0, sx(f.x), 0);
-      g.addColorStop(0, "rgba(255, 90, 31, 0)");
-      g.addColorStop(1, "rgba(255, 180, 70, 0.7)");
+      g.addColorStop(0, rgba(ch.accent, 0));
+      g.addColorStop(1, rgba(ch.color, 0.7));
       ctx.fillStyle = g;
       const xa = sx(f.x - a.dir * 90);
       const xb = sx(f.x);
       ctx.fillRect(Math.min(xa, xb), midY - size * 0.35, Math.abs(xb - xa), size * 0.7);
+    } else if (a.kind === "rise") {
+      // 打ち上げ：頭の上に弧を描く
+      const p = ch.skill.params || {};
+      const fade = 1 - k;
+      ctx.strokeStyle = rgba(ch.color, 0.9 * fade);
+      ctx.lineWidth = Math.max(3, size * 0.12);
+      ctx.lineCap = "round";
+      const cx = sx(f.x + a.dir * ((p.reach || 40) * 0.4));
+      const cy = sy(f.y - S.BODY_H);
+      const rr = ((p.height || 60) * 0.7 + 10) * view.s;
+      ctx.beginPath();
+      if (sd(a.dir) > 0) ctx.arc(cx, cy, rr, -Math.PI * 0.95, -Math.PI * 0.15);
+      else ctx.arc(cx, cy, rr, -Math.PI * 0.85, -Math.PI * 0.05);
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(255, 255, 255, ${0.8 * fade})`;
+      ctx.lineWidth = Math.max(1.5, size * 0.05);
+      ctx.stroke();
     } else if (a.kind === "shade" && a.appeared && !a.struck) {
-      ctx.strokeStyle = "rgba(200, 160, 255, 0.9)";
+      ctx.strokeStyle = rgba(ch.color, 0.9);
       ctx.lineWidth = Math.max(3, size * 0.1);
       ctx.beginPath();
       ctx.arc(sx(f.x + a.dir * 20), midY, size * 0.6, -1.2, 1.2);
@@ -907,15 +1009,16 @@
 
   // ツタ（木のスキル）：出る前は地面の帯で場所を知らせ、出たら地面から上へ伸びる
   function drawVine(z, t) {
+    const c = charColors(z.cid || "wood");
     const xa = Math.min(sx(z.x0), sx(z.x1));
     const xb = Math.max(sx(z.x0), sx(z.x1));
     const gy = sy(z.y);
     const fade = Math.min(1, (z.life - z.t) / 0.25);
-    ctx.fillStyle = z.t < z.delay ? `rgba(120, 220, 90, ${0.25 + 0.3 * (z.t / z.delay)})` : `rgba(60, 140, 50, ${0.35 * fade})`;
+    ctx.fillStyle = z.t < z.delay ? rgba(c.main, 0.25 + 0.3 * (z.t / z.delay)) : rgba(c.accent, 0.35 * fade);
     ctx.fillRect(xa, gy - 5 * view.s, xb - xa, 6 * view.s);
     if (z.t < z.delay) return;
     const grow = Math.min(1, (z.t - z.delay) / 0.15);
-    ctx.strokeStyle = `rgba(70, 160, 50, ${fade})`;
+    ctx.strokeStyle = rgba(c.accent, fade);
     ctx.lineWidth = Math.max(2, 4 * view.s);
     ctx.lineCap = "round";
     for (let i = 0; i < 9; i++) {
@@ -929,22 +1032,57 @@
     }
   }
 
+  // 罠：地面に置いた小さなこぶ。動きだすまでは薄く、動いたら点滅して範囲の輪を見せる
+  function drawTrap(z, t) {
+    const c = charColors(z.cid);
+    const px = sx(z.x);
+    const py = sy(z.y);
+    const armed = z.t >= z.delay;
+    const fade = Math.min(1, (z.life - z.t) / 0.4);
+    const rr = Math.max(5, 10 * view.s * view.charScale);
+    ctx.save();
+    ctx.globalAlpha = (armed ? 1 : 0.45) * fade;
+    if (armed) {
+      ctx.strokeStyle = rgba(c.main, 0.35 + 0.25 * Math.sin(t * 8));
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([3, 5]);
+      ctx.beginPath();
+      ctx.arc(px, py - 8 * view.s, z.radius * view.s, Math.PI, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.fillStyle = c.accent;
+    ctx.beginPath();
+    ctx.ellipse(px, py, rr * 1.3, rr * 0.45, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = c.main;
+    ctx.beginPath();
+    ctx.arc(px, py, rr, Math.PI, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = armed && Math.floor(t * 6) % 2 === 0 ? "#ffffff" : rgba(c.accent, 1);
+    ctx.beginPath();
+    ctx.arc(px, py - rr * 0.55, rr * 0.28, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
   function drawProjectile(pr, t) {
     const px = sx(pr.x);
     const py = sy(pr.y);
     const r = Math.max(4, pr.radius * view.s);
+    const c = charColors(pr.cid);
     if (pr.kind === "shot") {
       const g = ctx.createRadialGradient(px - r * 0.3, py - r * 0.3, r * 0.1, px, py, r);
       g.addColorStop(0, "#ffffff");
-      g.addColorStop(0.4, "#9fdcff");
-      g.addColorStop(1, "#2f8fd8");
+      g.addColorStop(0.4, c.main);
+      g.addColorStop(1, c.accent);
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.arc(px, py, r, 0, Math.PI * 2);
       ctx.fill();
     } else if (pr.kind === "star") {
-      ctx.fillStyle = "#fff1a8";
-      ctx.strokeStyle = "#e0a800";
+      ctx.fillStyle = c.main;
+      ctx.strokeStyle = c.accent;
       ctx.lineWidth = 2;
       ctx.beginPath();
       for (let i = 0; i < 10; i++) {
@@ -955,6 +1093,17 @@
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+    } else if (pr.kind === "lob" && pr.cid && pr.cid !== "wood") {
+      // 山なりの玉（どんぐり以外）：キャラの色の玉が回りながら飛ぶ
+      const ar = Math.max(5, 10 * view.s);
+      const g = ctx.createRadialGradient(px - ar * 0.3, py - ar * 0.3, ar * 0.1, px, py, ar);
+      g.addColorStop(0, "#ffffff");
+      g.addColorStop(0.35, c.main);
+      g.addColorStop(1, c.accent);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(px, py, ar, 0, Math.PI * 2);
+      ctx.fill();
     } else if (pr.kind === "lob") {
       // どんぐり：回りながら飛ぶ
       const ar = Math.max(5, 9 * view.s);

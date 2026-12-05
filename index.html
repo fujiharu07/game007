@@ -151,6 +151,12 @@
   <script src="https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js"
     integrity="sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu" crossorigin="anonymous"></script>
   <script src="characters.js"></script>
+  <!-- キャラのデータは属性ごとのファイル。characters.js（define）のあと、select.js・battle*.js より前に読む -->
+  <script src="characters/fire.js"></script>
+  <script src="characters/water.js"></script>
+  <script src="characters/wood.js"></script>
+  <script src="characters/light.js"></script>
+  <script src="characters/dark.js"></script>
   <script src="battle-sim.js"></script>
   <script src="battle-input.js"></script>
   <script src="battle.js"></script>
