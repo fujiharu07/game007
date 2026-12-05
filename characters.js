@@ -299,6 +299,22 @@
       shine: [-0.35, -0.45],
       path: unit((p) => polar(p, 72, (a) => 0.84 + 0.13 * Math.abs(Math.sin(a * 3.5)), 0.86)),
     },
+    // 星形：角を丸めた 5 つの角
+    star: {
+      top: -1.0,
+      side: 0.95,
+      face: 0.12,
+      shine: [-0.3, -0.35],
+      path: unit((p) => {
+        const pts = [];
+        for (let i = 0; i < 10; i++) {
+          const a = -Math.PI / 2 + (i * Math.PI) / 5;
+          const rr = i % 2 === 0 ? 1.08 : 0.62;
+          pts.push([Math.cos(a) * rr, Math.sin(a) * rr + 0.08]);
+        }
+        roundPoly(p, pts, 0.14);
+      }),
+    },
     // かぼちゃ形：横に広く、上下が少しくぼむ
     pumpkin: {
       top: -0.78,
@@ -1335,6 +1351,20 @@
         ctx.arc(ex + look * r * 0.06, ey, r * 0.11, 0, Math.PI * 2);
         ctx.fill();
       }
+    },
+    // おでこの三角の白い布（おばけ）
+    ghostBand(ctx, ch, { x, top, r }) {
+      ctx.fillStyle = "#ffffff";
+      ctx.strokeStyle = "rgba(90, 70, 140, 0.6)";
+      ctx.lineWidth = Math.max(1, r * 0.04);
+      const by = top + r * 0.2;
+      ctx.beginPath();
+      ctx.moveTo(x - r * 0.22, by);
+      ctx.lineTo(x + r * 0.22, by);
+      ctx.lineTo(x, by + r * 0.3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
     },
     // ゴーグル（顔の上に描く：look.over）
     goggles(ctx, ch, { fx, fy, r }, o) {
