@@ -27,6 +27,8 @@
   const FRAME = 34; // 部屋のまわりに描く壁・天井・床の厚み（論理 px）。画面にはここまで収める
   // カメラ：部屋全体を収めた倍率（sFit）がこれより小さい画面では、2 人を追って最大この倍率まで寄る
   const CAM_MAX = 0.72;
+  const CAM_IN_RATE = 0.8; // 寄るときの速さ（1 秒あたり、残りの差のおよそこの割合を詰める）
+  const CAM_IN_DEADBAND = 0.04; // 寄る先との差がこの割合を超えるまでは、寄りはじめない
   const CAM_MARGIN_X = 190; // 2 人のまわりに残す余白（頭の上の札や、技の届く先が見えるように）
   const CAM_MARGIN_Y = 170;
   const SIDE_COLOR = ["#5fd4ff", "#ff5f6d"]; // [自分, 相手]
@@ -48,7 +50,8 @@
 
   // 画面への写し方。sim の (x, y) を s 倍して (ox, oy) だけずらす。flip はゲストの左右反転。
   // sFit は部屋全体（壁の厚みまで）が画面に収まる倍率
-  const view = { s: 0, ox: 0, oy: 0, w: 0, h: 0, dpr: 1, charScale: 1, flip: false, sFit: 1 };
+  // zoomingIn はカメラが寄っている途中か
+  const view = { s: 0, ox: 0, oy: 0, w: 0, h: 0, dpr: 1, charScale: 1, flip: false, sFit: 1, zoomingIn: false };
   let bgCache = null;
   let b = null; // 実行中のバトル
 
@@ -445,8 +448,18 @@
       const y1 = Math.max(...ys);
       const want = Math.min(view.w / (x1 - x0 + CAM_MARGIN_X * 2), view.h / (y1 - y0 + CAM_MARGIN_Y * 2));
       const target = Math.max(view.sFit, Math.min(sMax, want));
-      if (view.s <= 0 || target < view.s) view.s = target;
-      else view.s += (target - view.s) * Math.min(1, dt * 1.5);
+      if (view.s <= 0 || target < view.s) {
+        view.s = target;
+        view.zoomingIn = false;
+      } else {
+        // 寄るときは、寄る先との差が CAM_IN_DEADBAND を超えてから寄りはじめ、寄り切るまでゆっくり寄せる。
+        // 連打で跳んだり近づいたりしても、画面が細かく寄り引きしないように
+        if (target > view.s * (1 + CAM_IN_DEADBAND)) view.zoomingIn = true;
+        if (view.zoomingIn) {
+          view.s += (target - view.s) * Math.min(1, dt * CAM_IN_RATE);
+          if (target <= view.s * 1.002) view.zoomingIn = false;
+        }
+      }
       const fit = (c, lo, hi, half) => (hi - lo <= half * 2 ? (lo + hi) / 2 : Math.max(lo + half, Math.min(hi - half, c)));
       cx = fit((x0 + x1) / 2, R.left - FRAME, R.right + FRAME, view.w / 2 / view.s);
       cy = fit((y0 + y1) / 2, R.top - FRAME, R.bottom + FRAME, view.h / 2 / view.s);
