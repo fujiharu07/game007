@@ -23,7 +23,7 @@ window.PUCHI.define([
       type: "spread",
       params: { count: 3, spread: 0.42, speed: 430, range: 330, radius: 12, kb: 330, angle: 35 },
     },
-    stats: { moveSpeed: 160, attack: 16, attackRange: 140, attackInterval: 0.55, skillPower: 80, skillCooldown: 8 },
+    stats: { moveSpeed: 160, attack: 21, attackRange: 140, attackInterval: 0.55, skillPower: 108, skillCooldown: 8 },
   },
   {
     id: "denkyun",
@@ -45,7 +45,7 @@ window.PUCHI.define([
       type: "ring",
       params: { radius: 125, knockback: 540, angle: 60 },
     },
-    stats: { moveSpeed: 130, attack: 24, attackRange: 160, attackInterval: 0.8, skillPower: 95, skillCooldown: 9 },
+    stats: { moveSpeed: 130, attack: 29, attackRange: 160, attackInterval: 0.8, skillPower: 115, skillCooldown: 9 },
   },
   {
     id: "hotarun",
@@ -67,7 +67,7 @@ window.PUCHI.define([
       type: "trap",
       params: { dist: 80, radius: 44, delay: 0.45, life: 6, kb: 460, angle: 70, max: 2 },
     },
-    stats: { moveSpeed: 155, attack: 24, attackRange: 200, attackInterval: 0.7, skillPower: 95, skillCooldown: 6 },
+    stats: { moveSpeed: 155, attack: 24, attackRange: 200, attackInterval: 0.7, skillPower: 97, skillCooldown: 6 },
   },
   {
     id: "hinatan",
@@ -89,7 +89,7 @@ window.PUCHI.define([
       type: "heal",
       params: { amount: 90, radius: 110, kb: 420, angle: 55 },
     },
-    stats: { moveSpeed: 130, attack: 38, attackRange: 190, attackInterval: 0.9, skillPower: 55, skillCooldown: 11 },
+    stats: { moveSpeed: 130, attack: 48, attackRange: 190, attackInterval: 0.9, skillPower: 69, skillCooldown: 11 },
   },
   {
     id: "haroppi",
@@ -111,7 +111,7 @@ window.PUCHI.define([
       type: "barrier",
       params: { time: 2.0, radius: 105, kb: 560, angle: 55 },
     },
-    stats: { moveSpeed: 150, attack: 32, attackRange: 58, attackInterval: 0.6, skillPower: 100, skillCooldown: 9 },
+    stats: { moveSpeed: 150, attack: 23, attackRange: 58, attackInterval: 0.6, skillPower: 71, skillCooldown: 9 },
   },
   {
     id: "inazumaru",
@@ -133,7 +133,7 @@ window.PUCHI.define([
       type: "dash",
       params: { speed: 820, time: 0.26, knockback: 540, angle: 30 },
     },
-    stats: { moveSpeed: 150, attack: 17, attackRange: 56, attackInterval: 0.85, skillPower: 100, skillCooldown: 7 },
+    stats: { moveSpeed: 150, attack: 22, attackRange: 56, attackInterval: 0.85, skillPower: 125, skillCooldown: 7 },
   },
   {
     id: "prismo",
@@ -155,6 +155,6 @@ window.PUCHI.define([
       type: "rise",
       params: { lift: 620, reach: 40, height: 70, kb: 600, angle: 85, time: 0.4, active: 0.3 },
     },
-    stats: { moveSpeed: 160, attack: 18, attackRange: 240, attackInterval: 0.55, skillPower: 105, skillCooldown: 7 },
+    stats: { moveSpeed: 160, attack: 22, attackRange: 240, attackInterval: 0.55, skillPower: 128, skillCooldown: 7 },
   },
 ]);

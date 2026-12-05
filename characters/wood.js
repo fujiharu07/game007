@@ -23,7 +23,7 @@ window.PUCHI.define([
       type: "vine",
       params: { length: 190, width: 70, delay: 0.3, life: 1.1, rootTime: 1.6 },
     },
-    stats: { moveSpeed: 120, attack: 45, attackRange: 190, attackInterval: 0.9, skillPower: 70, skillCooldown: 10 },
+    stats: { moveSpeed: 120, attack: 56, attackRange: 190, attackInterval: 0.9, skillPower: 87, skillCooldown: 10 },
   },
   {
     id: "pokotake",
@@ -45,7 +45,7 @@ window.PUCHI.define([
       type: "trap",
       params: { dist: 70, radius: 40, delay: 0.5, life: 7, kb: 420, angle: 75, max: 3 },
     },
-    stats: { moveSpeed: 130, attack: 30, attackRange: 170, attackInterval: 0.8, skillPower: 80, skillCooldown: 7 },
+    stats: { moveSpeed: 130, attack: 41, attackRange: 170, attackInterval: 0.8, skillPower: 107, skillCooldown: 7 },
   },
   {
     id: "togesabo",
@@ -67,7 +67,7 @@ window.PUCHI.define([
       type: "barrier",
       params: { time: 2.5, radius: 100, kb: 560, angle: 45 },
     },
-    stats: { moveSpeed: 130, attack: 34, attackRange: 50, attackInterval: 0.6, skillPower: 100, skillCooldown: 9 },
+    stats: { moveSpeed: 130, attack: 25, attackRange: 50, attackInterval: 0.6, skillPower: 76, skillCooldown: 9 },
   },
   {
     id: "hanarin",
@@ -89,7 +89,7 @@ window.PUCHI.define([
       type: "heal",
       params: { amount: 100, radius: 95, kb: 380, angle: 60 },
     },
-    stats: { moveSpeed: 140, attack: 18, attackRange: 150, attackInterval: 0.6, skillPower: 55, skillCooldown: 11 },
+    stats: { moveSpeed: 140, attack: 23, attackRange: 150, attackInterval: 0.6, skillPower: 68, skillCooldown: 11 },
   },
   {
     id: "tsururisu",
@@ -118,7 +118,7 @@ window.PUCHI.define([
       type: "dash",
       params: { speed: 700, time: 0.28, knockback: 480, angle: 45 },
     },
-    stats: { moveSpeed: 170, attack: 16, attackRange: 44, attackInterval: 0.85, skillPower: 95, skillCooldown: 6 },
+    stats: { moveSpeed: 170, attack: 20, attackRange: 44, attackInterval: 0.85, skillPower: 121, skillCooldown: 6 },
   },
   {
     id: "tsunomusha",
@@ -140,7 +140,7 @@ window.PUCHI.define([
       type: "rise",
       params: { lift: 560, reach: 50, height: 60, kb: 680, angle: 78, time: 0.4, active: 0.28 },
     },
-    stats: { moveSpeed: 120, attack: 44, attackRange: 52, attackInterval: 0.85, skillPower: 120, skillCooldown: 8 },
+    stats: { moveSpeed: 120, attack: 37, attackRange: 52, attackInterval: 0.85, skillPower: 102, skillCooldown: 8 },
   },
   {
     id: "takenokko",
@@ -162,6 +162,6 @@ window.PUCHI.define([
       type: "shade",
       params: { hideTime: 0.5, slashRange: 75, behind: 44, kb: 560, angle: 45 },
     },
-    stats: { moveSpeed: 155, attack: 22, attackRange: 230, attackInterval: 0.65, skillPower: 105, skillCooldown: 9 },
+    stats: { moveSpeed: 155, attack: 17, attackRange: 230, attackInterval: 0.65, skillPower: 83, skillCooldown: 9 },
   },
 ]);

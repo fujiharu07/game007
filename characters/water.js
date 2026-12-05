@@ -23,7 +23,7 @@ window.PUCHI.define([
       type: "ring",
       params: { radius: 115, knockback: 520, angle: 55 },
     },
-    stats: { moveSpeed: 140, attack: 26, attackRange: 220, attackInterval: 0.75, skillPower: 90, skillCooldown: 8 },
+    stats: { moveSpeed: 140, attack: 29, attackRange: 220, attackInterval: 0.75, skillPower: 97, skillCooldown: 8 },
   },
   {
     id: "kuragetta",
@@ -45,7 +45,7 @@ window.PUCHI.define([
       type: "vine",
       params: { length: 160, width: 90, delay: 0.25, life: 1.0, rootTime: 1.4 },
     },
-    stats: { moveSpeed: 125, attack: 17, attackRange: 60, attackInterval: 0.9, skillPower: 80, skillCooldown: 9 },
+    stats: { moveSpeed: 125, attack: 23, attackRange: 60, attackInterval: 0.9, skillPower: 108, skillCooldown: 9 },
   },
   {
     id: "tsuraran",
@@ -67,7 +67,7 @@ window.PUCHI.define([
       type: "spread",
       params: { count: 4, spread: 0.5, speed: 400, range: 300, radius: 10, kb: 300, angle: 30 },
     },
-    stats: { moveSpeed: 145, attack: 20, attackRange: 170, attackInterval: 0.7, skillPower: 90, skillCooldown: 8 },
+    stats: { moveSpeed: 145, attack: 25, attackRange: 170, attackInterval: 0.7, skillPower: 110, skillCooldown: 8 },
   },
   {
     id: "awamai",
@@ -96,7 +96,7 @@ window.PUCHI.define([
       type: "trap",
       params: { dist: 40, radius: 48, delay: 0.4, life: 7, kb: 380, angle: 65, max: 2 },
     },
-    stats: { moveSpeed: 105, attack: 34, attackRange: 200, attackInterval: 0.85, skillPower: 90, skillCooldown: 6 },
+    stats: { moveSpeed: 105, attack: 45, attackRange: 200, attackInterval: 0.85, skillPower: 118, skillCooldown: 6 },
   },
   {
     id: "pyoname",
@@ -118,7 +118,7 @@ window.PUCHI.define([
       type: "rise",
       params: { lift: 700, reach: 45, height: 80, kb: 600, angle: 80, time: 0.5, active: 0.32 },
     },
-    stats: { moveSpeed: 150, attack: 30, attackRange: 85, attackInterval: 0.7, skillPower: 100, skillCooldown: 7 },
+    stats: { moveSpeed: 150, attack: 26, attackRange: 85, attackInterval: 0.7, skillPower: 85, skillCooldown: 7 },
   },
   {
     id: "shiofukin",
@@ -140,7 +140,7 @@ window.PUCHI.define([
       type: "heal",
       params: { amount: 90, radius: 100, kb: 450, angle: 55 },
     },
-    stats: { moveSpeed: 115, attack: 32, attackRange: 190, attackInterval: 0.9, skillPower: 55, skillCooldown: 11 },
+    stats: { moveSpeed: 115, attack: 29, attackRange: 190, attackInterval: 0.9, skillPower: 49, skillCooldown: 11 },
   },
   {
     id: "samehaya",
@@ -162,6 +162,6 @@ window.PUCHI.define([
       type: "dash",
       params: { speed: 760, time: 0.3, knockback: 520, angle: 28 },
     },
-    stats: { moveSpeed: 160, attack: 24, attackRange: 48, attackInterval: 0.7, skillPower: 100, skillCooldown: 7 },
+    stats: { moveSpeed: 160, attack: 21, attackRange: 48, attackInterval: 0.7, skillPower: 90, skillCooldown: 7 },
   },
 ]);

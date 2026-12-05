@@ -23,7 +23,7 @@ window.PUCHI.define([
       type: "shade",
       params: { hideTime: 0.55, slashRange: 75, behind: 44, kb: 600, angle: 40 },
     },
-    stats: { moveSpeed: 150, attack: 25, attackRange: 50, attackInterval: 0.7, skillPower: 110, skillCooldown: 9 },
+    stats: { moveSpeed: 150, attack: 19, attackRange: 50, attackInterval: 0.7, skillPower: 87, skillCooldown: 9 },
   },
   {
     id: "yurarin",
@@ -45,7 +45,7 @@ window.PUCHI.define([
       type: "trap",
       params: { dist: 30, radius: 50, delay: 0.4, life: 7, kb: 420, angle: 70, max: 2 },
     },
-    stats: { moveSpeed: 135, attack: 26, attackRange: 210, attackInterval: 0.75, skillPower: 95, skillCooldown: 7 },
+    stats: { moveSpeed: 135, attack: 27, attackRange: 210, attackInterval: 0.75, skillPower: 97, skillCooldown: 7 },
   },
   {
     id: "kagenya",
@@ -76,7 +76,7 @@ window.PUCHI.define([
       type: "dash",
       params: { speed: 720, time: 0.3, knockback: 520, angle: 35 },
     },
-    stats: { moveSpeed: 175, attack: 16, attackRange: 44, attackInterval: 0.8, skillPower: 100, skillCooldown: 7 },
+    stats: { moveSpeed: 175, attack: 20, attackRange: 44, attackInterval: 0.8, skillPower: 126, skillCooldown: 7 },
   },
   {
     id: "yofukuro",
@@ -107,7 +107,7 @@ window.PUCHI.define([
       type: "ring",
       params: { radius: 120, knockback: 560, angle: 65 },
     },
-    stats: { moveSpeed: 135, attack: 22, attackRange: 165, attackInterval: 0.7, skillPower: 95, skillCooldown: 9 },
+    stats: { moveSpeed: 135, attack: 28, attackRange: 165, attackInterval: 0.7, skillPower: 122, skillCooldown: 9 },
   },
   {
     id: "tsukikake",
@@ -129,7 +129,7 @@ window.PUCHI.define([
       type: "heal",
       params: { amount: 85, radius: 95, kb: 430, angle: 55 },
     },
-    stats: { moveSpeed: 135, attack: 36, attackRange: 185, attackInterval: 0.85, skillPower: 60, skillCooldown: 11 },
+    stats: { moveSpeed: 135, attack: 49, attackRange: 185, attackInterval: 0.85, skillPower: 83, skillCooldown: 11 },
   },
   {
     id: "itogumon",
@@ -151,7 +151,7 @@ window.PUCHI.define([
       type: "vine",
       params: { length: 170, width: 80, delay: 0.3, life: 1.2, rootTime: 1.5 },
     },
-    stats: { moveSpeed: 145, attack: 24, attackRange: 200, attackInterval: 0.7, skillPower: 75, skillCooldown: 9 },
+    stats: { moveSpeed: 145, attack: 27, attackRange: 200, attackInterval: 0.7, skillPower: 87, skillCooldown: 9 },
   },
   {
     id: "kabochan",
@@ -173,6 +173,6 @@ window.PUCHI.define([
       type: "barrier",
       params: { time: 2.2, radius: 100, kb: 580, angle: 50 },
     },
-    stats: { moveSpeed: 125, attack: 42, attackRange: 48, attackInterval: 0.8, skillPower: 110, skillCooldown: 9 },
+    stats: { moveSpeed: 125, attack: 31, attackRange: 48, attackInterval: 0.8, skillPower: 83, skillCooldown: 9 },
   },
 ]);

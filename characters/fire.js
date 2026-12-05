@@ -23,7 +23,7 @@ window.PUCHI.define([
       type: "dash",
       params: { speed: 640, time: 0.34, knockback: 560, angle: 32 },
     },
-    stats: { moveSpeed: 155, attack: 36, attackRange: 46, attackInterval: 0.55, skillPower: 110, skillCooldown: 7 },
+    stats: { moveSpeed: 155, attack: 29, attackRange: 46, attackInterval: 0.55, skillPower: 89, skillCooldown: 7 },
   },
   {
     id: "tomoshibin",
@@ -45,7 +45,7 @@ window.PUCHI.define([
       type: "trap",
       params: { dist: 60, radius: 42, delay: 0.5, life: 6, kb: 480, angle: 70, max: 2 },
     },
-    stats: { moveSpeed: 130, attack: 28, attackRange: 200, attackInterval: 0.8, skillPower: 100, skillCooldown: 6 },
+    stats: { moveSpeed: 130, attack: 27, attackRange: 200, attackInterval: 0.8, skillPower: 98, skillCooldown: 6 },
   },
   {
     id: "yamadon",
@@ -67,7 +67,7 @@ window.PUCHI.define([
       type: "ring",
       params: { radius: 135, knockback: 600, angle: 75 },
     },
-    stats: { moveSpeed: 110, attack: 46, attackRange: 180, attackInterval: 1.0, skillPower: 105, skillCooldown: 10 },
+    stats: { moveSpeed: 110, attack: 54, attackRange: 180, attackInterval: 1.0, skillPower: 124, skillCooldown: 10 },
   },
   {
     id: "hibachiko",
@@ -89,7 +89,7 @@ window.PUCHI.define([
       type: "barrier",
       params: { time: 2.2, radius: 95, kb: 520, angle: 50 },
     },
-    stats: { moveSpeed: 140, attack: 18, attackRange: 48, attackInterval: 0.85, skillPower: 90, skillCooldown: 9 },
+    stats: { moveSpeed: 140, attack: 20, attackRange: 48, attackInterval: 0.85, skillPower: 98, skillCooldown: 9 },
   },
   {
     id: "piyohono",
@@ -111,7 +111,7 @@ window.PUCHI.define([
       type: "rise",
       params: { lift: 640, reach: 40, height: 70, kb: 620, angle: 82, time: 0.45, active: 0.3 },
     },
-    stats: { moveSpeed: 165, attack: 17, attackRange: 120, attackInterval: 0.5, skillPower: 105, skillCooldown: 7 },
+    stats: { moveSpeed: 165, attack: 20, attackRange: 120, attackInterval: 0.5, skillPower: 129, skillCooldown: 7 },
   },
   {
     id: "matchbou",
@@ -133,7 +133,7 @@ window.PUCHI.define([
       type: "spread",
       params: { count: 5, spread: 0.6, speed: 470, range: 260, radius: 9, kb: 360, angle: 40 },
     },
-    stats: { moveSpeed: 145, attack: 40, attackRange: 62, attackInterval: 0.75, skillPower: 95, skillCooldown: 8 },
+    stats: { moveSpeed: 145, attack: 32, attackRange: 62, attackInterval: 0.75, skillPower: 77, skillCooldown: 8 },
   },
   {
     id: "tougaran",
@@ -155,6 +155,6 @@ window.PUCHI.define([
       type: "heal",
       params: { amount: 80, radius: 85, kb: 420, angle: 50 },
     },
-    stats: { moveSpeed: 150, attack: 22, attackRange: 210, attackInterval: 0.6, skillPower: 60, skillCooldown: 11 },
+    stats: { moveSpeed: 150, attack: 21, attackRange: 210, attackInterval: 0.6, skillPower: 57, skillCooldown: 11 },
   },
 ]);
