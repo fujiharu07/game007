@@ -56,8 +56,9 @@
           <h2 class="section-title">チーム <span id="team-count" class="count">0 / 3</span></h2>
           <ol id="team-slots" class="slots"></ol>
 
-          <h2 class="section-title">キャラクター</h2>
-          <div id="roster" class="roster"></div>
+          <h2 class="section-title">キャラクター <span id="roster-count" class="count"></span></h2>
+          <div id="element-tabs" class="tabs" role="tablist" aria-label="属性で絞り込む"></div>
+          <div id="roster" class="roster" role="tabpanel" aria-labelledby="element-tabs"></div>
         </div>
 
         <section id="detail" class="detail" aria-live="polite">
@@ -80,6 +81,8 @@
             <dt><span class="move-kind skill">スキル</span><span id="detail-skill-name"></span></dt>
             <dd id="detail-skill-desc"></dd>
           </dl>
+
+          <dl id="detail-affinity" class="affinity"></dl>
 
           <ul id="detail-stats" class="stats"></ul>
 
@@ -151,6 +154,12 @@
   <script src="https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js"
     integrity="sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu" crossorigin="anonymous"></script>
   <script src="characters.js"></script>
+  <!-- キャラのデータは属性ごとのファイル。characters.js（define）のあと、select.js・battle*.js より前に読む -->
+  <script src="characters/fire.js"></script>
+  <script src="characters/water.js"></script>
+  <script src="characters/wood.js"></script>
+  <script src="characters/light.js"></script>
+  <script src="characters/dark.js"></script>
   <script src="battle-sim.js"></script>
   <script src="battle-input.js"></script>
   <script src="battle.js"></script>

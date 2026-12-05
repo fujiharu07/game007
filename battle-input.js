@@ -208,8 +208,13 @@
     const platUnder = (me) =>
       (me.grounded && P.BattleSim.STAGE.plats.find((p) => Math.abs(me.y - p.y) < 0.5 && me.x >= p.x0 && me.x <= p.x1)) || null;
 
-    // 通常攻撃の種類ごとの、居たい横の距離
-    const PREFERRED = { melee: 30, multi: 32, shot: 170, lob: 140, beam: 110 };
+    // 居たい横の距離：通常攻撃の届く距離から決める。近接は相手に張りつき、飛び道具は届く距離の 8 割ほどを保つ
+    const preferredDistance = (ch) => {
+      const range = ch.stats.attackRange;
+      const t = ch.normal.type;
+      if (t === "melee" || t === "multi") return Math.max(26, range * 0.6);
+      return range * 0.77;
+    };
 
     function think(state, side, me, foe) {
       const S = P.BattleSim;
@@ -224,7 +229,7 @@
 
       // ---- 立ち回り：相手へ近づき、得意な距離を保つ ----
       const melee = ch.normal.type === "melee" || ch.normal.type === "multi";
-      const pref = PREFERRED[ch.normal.type] ?? 100;
+      const pref = preferredDistance(ch);
       // 消えた相手（かげわたり中）は追わず、その場で出てくるのを待つ
       let mx = 0;
       if (foe.hidden) {
@@ -319,10 +324,30 @@
           case "shade":
             use = adx < 280;
             break;
+          case "trap":
+            // 相手が近づいてくる道に置く。近すぎるとはじける前に動かれるので、少し離れているときに
+            use = Math.abs(dy) < 30 && adx > 40 && adx < 120 + (p.dist ?? 50);
+            break;
+          case "heal": {
+            // クリスタルが減っていれば戻す。まわりに相手がいれば、押し返しにも使う
+            const hp = state.sides[side].members[me.mi].hp;
+            const lost = P.CRYSTAL_COUNT * P.BattleSim.HP_PER_CRYSTAL - hp;
+            use = lost >= (p.amount || 0) * 0.8 || (lost > 0 && Math.hypot(dx, dy) < (p.radius || 90) + 10);
+            break;
+          }
+          case "barrier":
+            // 相手が攻撃の届く所まで来たら張る
+            use = Math.hypot(dx, dy) < Math.max(140, (p.radius || 90) + 40);
+            break;
+          case "rise":
+            // 相手が頭の上か、すぐ前にいるとき
+            use = adx < (p.reach || 40) + 30 && dy < 20 && dy > -((p.height || 60) + 90);
+            break;
         }
         if (use) {
           out.skill = true;
-          if (me.dir !== toFoe && ch.skill.type !== "ring" && ch.skill.type !== "shade") mx = toFoe * 0.3;
+          const t = ch.skill.type;
+          if (me.dir !== toFoe && t !== "ring" && t !== "shade" && t !== "heal" && t !== "barrier") mx = toFoe * 0.3;
         }
       }
 

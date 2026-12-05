@@ -9,6 +9,7 @@
 // 横から見た 2D のプラットフォーム対戦。キャラは重力で落ち、床に立ち、2 段ジャンプで足場へ乗る。
 // ステージは床・左右の壁・天井で囲んだ長方形の部屋で、外へは出られない（落下・場外はない）。
 // クリスタルが減るのは攻撃が当たったときだけ。吹っ飛ばされたキャラは壁・天井・床で跳ね返る。
+// 属性の相性（characters.js の ADVANTAGE）で、得意な相手へのダメージは 1.2 倍になる（hit() で掛ける）。
 //
 // 入力は 1 プレイヤー 1 ティックごとに次の形（battle-input.js が作る）。
 //   { move: { x, y },   // 移動。x は -1〜1（左右）。y は使わない（下は drop で渡す）
@@ -70,7 +71,10 @@
   const STUN_PER_KB = 0.0012; // ふっとびの強さ 1 あたりの、操作できない時間（秒）
   const MAX_STUN = 0.9;
   const LOB_GRAVITY = 1200; // どんぐりにかかる重力
-  const LOB_TIME = 0.55; // どんぐりが同じ高さへ落ちるまでの時間
+  const LOB_TIME = 0.55; // どんぐりが同じ高さへ落ちるまでの時間（params.time で技ごとに変えられる）
+  // hit() の結果。当たった / バリアに止められた（どちらも弾は消える）
+  const HIT = 1;
+  const BLOCKED = 2;
 
   const PHASE_TIME = { intro: 2.4, ko: 1.5, next: 1.4 };
 
@@ -137,6 +141,7 @@
       rootT: 0, // 足止めの残り時間
       hitT: 0, // 被弾の点滅用
       hidden: false, // 闇のかげわたり中
+      barrierT: 0, // バリアの残り時間（barrier のスキル）
       bufAtk: 0, // 先行入力の残り時間
       bufSkill: 0,
       action: null,
@@ -242,6 +247,10 @@
     f.hitT = Math.max(0, f.hitT - dt);
     f.dropT = Math.max(0, f.dropT - dt);
     f.stunT = Math.max(0, f.stunT - dt);
+    if (f.barrierT > 0) {
+      f.barrierT -= dt;
+      if (f.barrierT <= 0) barrierBurst(state, f); // 何も止めないまま切れたら、その場ではじける
+    }
 
     const stunned = f.stunT > 0;
     const rooted = f.rootT > 0;
@@ -331,8 +340,11 @@
       case "shade":
         return a.appeared ? 0.2 : 1.25; // 消えている間は少し速く動ける
       case "ring":
+      case "heal":
       case "cast":
         return 0.3;
+      case "rise":
+        return 0.8;
       default:
         return 0.55; // 通常攻撃の最中は少しだけ動ける
     }
@@ -476,6 +488,7 @@
     const p = ch.normal.params || {};
     const foe = opponentOf(state, f.side);
     let dist = st.attackRange;
+    const flight = p.time || LOB_TIME;
     if (foe && !foe.hidden && !foe.down) {
       const along = (foe.x - f.x) * dir;
       if (along > 0 && along <= st.attackRange * 1.2) dist = Math.min(st.attackRange, Math.max(40, along));
@@ -484,10 +497,11 @@
       id: state.nextId++,
       side: f.side,
       kind: "lob",
+      cid: f.id,
       x: f.x + dir * HW,
       y: f.y - BODY_H * 0.7,
-      vx: (dir * dist) / LOB_TIME,
-      vy: -0.5 * LOB_GRAVITY * LOB_TIME,
+      vx: (dir * dist) / flight,
+      vy: -0.5 * LOB_GRAVITY * flight,
       dmg: st.attack,
       radius: p.splash || 30,
       kb: p.kb || 300,
@@ -518,6 +532,7 @@
           id: state.nextId++,
           side: f.side,
           kind: "vine",
+          cid: f.id,
           x0: Math.min(x0, x1),
           x1: Math.max(x0, x1),
           y: gy,
@@ -548,6 +563,49 @@
         f.action = { kind: "cast", t: 0, dur: 0.25, hits: [], hi: 0, dir };
         break;
       }
+      case "trap": {
+        // 前の地面に罠を置く。壁の向こうには置かない。置ける数を超えたら、古い罠から消える
+        const tx = Math.max(ROOM.left + 20, Math.min(ROOM.right - 20, f.x + dir * (p.dist ?? 50)));
+        state.zones.push({
+          id: state.nextId++,
+          side: f.side,
+          kind: "trap",
+          cid: f.id,
+          x: tx,
+          y: groundBelow(tx, f.y),
+          dir,
+          radius: p.radius || 40,
+          delay: p.delay ?? 0.5,
+          life: p.life || 6,
+          t: 0,
+        });
+        const mine = state.zones.filter((z) => z.kind === "trap" && z.side === f.side);
+        const over = mine.length - (p.max || 1);
+        if (over > 0) state.zones = state.zones.filter((z) => !mine.slice(0, over).includes(z));
+        f.action = { kind: "cast", t: 0, dur: 0.25, hits: [], hi: 0, dir };
+        break;
+      }
+      case "heal": {
+        // クリスタルを戻す（5 個より上へは戻らない）。少しおいて、まわりの相手を押し返す
+        const m = memberOf(state, f);
+        const before = m.hp;
+        m.hp = Math.min(maxHp(), m.hp + (p.amount || 0));
+        state.events.push({ type: "heal", side: f.side, id: f.id, x: f.x, y: f.y - BODY_H / 2, amount: m.hp - before });
+        f.action = { kind: "heal", t: 0, dur: 0.45, hits: [0.15], hi: 0, dir, radius: p.radius || 90 };
+        break;
+      }
+      case "barrier":
+        // バリアは動きを止めない。張っている間に当たった攻撃を 1 度だけ止めて、はじける
+        f.barrierT = p.time || 2;
+        f.action = { kind: "cast", t: 0, dur: 0.2, hits: [], hi: 0, dir };
+        break;
+      case "rise":
+        // 上へ跳び上がる。跳び上がっている間、頭の上と前に当たり判定を出す
+        f.vy = -(p.lift || 620);
+        f.grounded = false;
+        f.fastFall = false;
+        f.action = { kind: "rise", t: 0, dur: p.time || 0.4, hits: [], hi: 0, dir, struck: false };
+        break;
       case "shade":
         f.hidden = true;
         f.action = {
@@ -598,12 +656,12 @@
         if (rectHitsBody(Math.min(bx0, bx1), by - w, Math.max(bx0, bx1), by + w, foe)) {
           hit(state, f.side, foe, st.attack, p.kb || 120, p.angle ?? 15, a.dir, "beam");
         }
-      } else if (a.kind === "ring") {
+      } else if (a.kind === "ring" || a.kind === "heal") {
         const p = ch.skill.params;
         const dx = foe.x - f.x;
         const dy = foe.y - f.y;
         if (len(dx, dy) <= a.radius + HW) {
-          hit(state, f.side, foe, st.skillPower, p.knockback || 500, p.angle ?? 55, Math.abs(dx) < 1 ? f.dir : sign(dx), "ring");
+          hit(state, f.side, foe, st.skillPower, p.knockback || p.kb || 500, p.angle ?? 55, Math.abs(dx) < 1 ? f.dir : sign(dx), a.kind);
         }
       }
     }
@@ -616,6 +674,17 @@
         hit(state, f.side, foe, st.skillPower, p.knockback, p.angle ?? 32, a.dir, "dash");
       }
       if (a.t >= a.dur) f.vx *= 0.35; // 突進の勢いを少し残して止まる
+    } else if (a.kind === "rise") {
+      // 跳び上がりの前半だけ当たる。1 回の技で判定は 1 度だけ
+      const p = ch.skill.params;
+      if (!a.struck && foe && a.t <= (p.active || 0.3)) {
+        const xa = f.x - a.dir * HW;
+        const xb = f.x + a.dir * (HW + (p.reach || 40));
+        if (rectHitsBody(Math.min(xa, xb), f.y - BODY_H - (p.height || 60), Math.max(xa, xb), f.y + 4, foe)) {
+          a.struck = true;
+          hit(state, f.side, foe, st.skillPower, p.kb || 600, p.angle ?? 80, a.dir, "rise");
+        }
+      }
     } else if (a.kind === "shade") {
       const p = ch.skill.params;
       if (!a.appeared && a.t >= p.hideTime) {
@@ -687,6 +756,7 @@
       id: state.nextId++,
       side: f.side,
       kind,
+      cid: f.id,
       x: f.x + dir * HW,
       y: f.y - BODY_H * 0.55,
       vx,
@@ -765,10 +835,24 @@
           const owner = state.sides[z.side].fighter;
           const ch = P.findCharacter(owner.id);
           // ツタは一度つかまえたら消える。つかまえられないまま life が過ぎても消える
-          if (hit(state, z.side, foe, ch.stats.skillPower, 0, 0, z.dir, "vine")) {
+          const r = hit(state, z.side, foe, ch.stats.skillPower, 0, 0, z.dir, "vine");
+          if (r === HIT) {
             foe.rootT = ch.skill.params.rootTime || 1.6;
             foe.vx = 0;
-            z.done = true;
+          }
+          if (r) z.done = true;
+        }
+      } else if (z.kind === "trap" && z.t >= z.delay) {
+        // 罠：動きだしたあと、相手の体が範囲に入ったらはじける（無敵中・消えている相手には反応しない）
+        const foe = opponentOf(state, z.side);
+        if (foe && !foe.down && circleHitsBody(z.x, z.y - 8, z.radius, foe)) {
+          const owner = state.sides[z.side].fighter;
+          const ch = P.findCharacter(owner.id);
+          const p = ch.skill.params;
+          const d = Math.abs(foe.x - z.x) < 2 ? -foe.dir : sign(foe.x - z.x);
+          if (hit(state, z.side, foe, ch.stats.skillPower, p.kb || 450, p.angle ?? 70, d, "trap")) {
+            state.events.push({ type: "trap", side: z.side, id: z.cid, x: z.x, y: z.y });
+            continue; // はじけた罠は消える
           }
         }
       }
@@ -784,6 +868,19 @@
     if (!target || target.down || target.hidden || target.invuln > 0) return false;
     const m = memberOf(state, target);
     if (m.hp <= 0) return false;
+    // バリアを張っていれば、ダメージもふっとびも受けずに止めて、バリアがはじける
+    if (target.barrierT > 0) {
+      target.invuln = 0.15;
+      state.events.push({ type: "block", side: target.side, by: bySide, kind, x: target.x, y: target.y - BODY_H / 2 });
+      barrierBurst(state, target);
+      return BLOCKED;
+    }
+    // 属性の相性：攻める側（いま出ているキャラ）が得意な属性なら ADVANTAGE_MULT 倍。
+    // 小数の誤差で「ちょうど 1.2 倍」がずれないよう、0.01 の単位に丸める
+    const attacker = state.sides[bySide] && state.sides[bySide].fighter;
+    const mult = attacker ? P.affinityMultiplier(charOf(attacker).element, charOf(target).element) : 1;
+    const base = dmg;
+    dmg = Math.round(dmg * mult * 100) / 100;
     const before = m.hp;
     m.hp = Math.max(0, m.hp - dmg);
     target.invuln = INVULN;
@@ -811,11 +908,29 @@
       x: target.x,
       y: target.y - BODY_H / 2,
       dmg,
+      base,
+      adv: mult > 1,
       power: Math.round(power),
       crystalsBefore: crystalsOf(before),
       crystalsAfter: crystalsOf(m.hp),
     });
-    return true;
+    return HIT;
+  }
+
+  // バリアがはじける：まわり（radius）にいる相手を飛ばす。バリアは消える
+  function barrierBurst(state, f) {
+    f.barrierT = 0;
+    if (f.down) return;
+    const ch = charOf(f);
+    const p = ch.skill.params || {};
+    state.events.push({ type: "burst", side: f.side, id: f.id, x: f.x, y: f.y - BODY_H / 2, radius: p.radius || 90 });
+    const foe = opponentOf(state, f.side);
+    if (!foe || foe.down) return;
+    const dx = foe.x - f.x;
+    const dy = foe.y - f.y;
+    if (len(dx, dy) <= (p.radius || 90) + HW) {
+      hit(state, f.side, foe, ch.stats.skillPower, p.kb || 500, p.angle ?? 45, Math.abs(dx) < 1 ? f.dir : sign(dx), "barrier");
+    }
   }
 
   // 残りの HP が少ないほど遠くへ飛ぶ。満タンで 1 倍、0 に近いほど 1 + KB_GROWTH 倍
@@ -863,6 +978,8 @@
     BODY_H,
     HP_PER_CRYSTAL,
     PHASE_TIME,
+    HIT,
+    BLOCKED,
     NO_INPUT,
     createBattle,
     step,
