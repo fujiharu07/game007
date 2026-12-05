@@ -578,7 +578,6 @@
           delay: p.delay ?? 0.5,
           life: p.life || 6,
           t: 0,
-          done: false,
         });
         const mine = state.zones.filter((z) => z.kind === "trap" && z.side === f.side);
         const over = mine.length - (p.max || 1);

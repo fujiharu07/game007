@@ -166,7 +166,7 @@
   // 技・弾の色は、出したキャラの色に合わせる（id がわからなければ白っぽい色）
   const charColors = (id) => {
     const ch = id && P.findCharacter(id);
-    return ch ? { main: ch.color, accent: ch.accent, id: ch.id } : { main: "#e8e8f0", accent: "#8a8aa0", id: "" };
+    return ch ? { main: ch.color, accent: ch.accent } : { main: "#e8e8f0", accent: "#8a8aa0" };
   };
   // "#rrggbb" に不透明度を付ける
   function rgba(hex, a) {
@@ -350,6 +350,7 @@
       }
       case "heal": {
         const c = charColors(e.id);
+        if (!(e.amount > 0)) break; // 満タンで使ったときは、押し返しだけ
         floatText(e.x, e.y - 56, `かいふく +${(e.amount / S.HP_PER_CRYSTAL).toFixed(1)}`, "#b8ffb0", false, "#1f5a2a");
         burst(e.x, e.y, "#b8ffb0", 14, 120, "spark", 90);
         burst(e.x, e.y, c.main, 8, 90);
