@@ -333,8 +333,17 @@
         break;
       case "hit": {
         const by = st.sides[e.by] && st.sides[e.by].fighter;
-        const color = by ? P.findCharacter(by.id).color : "#fff";
-        burst(e.x, e.y, color, 10, 160);
+        const byCh = by && P.findCharacter(by.id);
+        // 通常攻撃の当たりは、技ごとの色と形の粒を散らす（スキルはキャラの色の粒）
+        const style = byCh && !NFX.SKILL_KINDS.has(e.kind) ? NFX.hitStyle(byCh.normal.fx) : null;
+        if (style) {
+          const [c1, c2, shape] = style;
+          if (shape === "ring") b.fx.push({ kind: "ring", x: e.x, y: e.y, vx: 0, vy: 0, g: 0, t: 0, life: 0.3, color: c1, size: 26 });
+          burst(e.x, e.y, c1, 8, 170, shape === "ring" ? "spark" : shape);
+          burst(e.x, e.y, c2, 5, 120, shape === "ring" ? "star" : "spark");
+        } else {
+          burst(e.x, e.y, byCh ? byCh.color : "#fff", 10, 160);
+        }
         // 強く飛ばされるほど大きく揺らす
         b.shake = Math.max(b.shake, e.crystalsAfter < e.crystalsBefore ? 7 : 3, Math.min(12, (e.power || 0) / 70));
         if (e.crystalsAfter < e.crystalsBefore) {
@@ -387,7 +396,22 @@
         burst(e.x, e.y - 20, charColors(e.id).main, 16, 140);
         break;
       case "land":
-        burst(e.x, e.y, "#c79a5a", 8, 110, "spark", 80);
+        if (e.small) burst(e.x, e.y, "#ffd84a", 3, 60, "spark", 40);
+        else burst(e.x, e.y, "#c79a5a", 8, 110, "spark", 80);
+        break;
+      case "pop":
+        // あわが割れた：輪と、しぶき
+        b.fx.push({ kind: "ring", x: e.x, y: e.y, vx: 0, vy: 0, g: 0, t: 0, life: 0.3, color: "#bff4ff", size: e.radius || 40 });
+        burst(e.x, e.y, "#ffffff", 10, 140, "bubble");
+        break;
+      case "shatter": {
+        // 落とした物が地面で砕けた
+        const style = NFX.hitStyle(P.findCharacter(e.id).normal.fx) || ["#ffffff", "#ffffff", "spark"];
+        burst(e.x, e.y - 4, style[0], 10, 150, style[2], 90);
+        break;
+      }
+      case "split":
+        for (const col of NFX.SPLIT_COLORS) burst(e.x, e.y, col, 3, 90, "star");
         break;
       case "jump":
         if (e.air) burst(e.x, e.y, "rgba(255,255,255,0.8)", 6, 70);
@@ -441,6 +465,16 @@
     }
     b.fx = b.fx.filter((p) => p.t < p.life);
     b.shake = Math.max(0, b.shake - dt * 40);
+
+    // 通常攻撃の弾の軌跡（見た目だけ）：揺れる火・ほたる・ひとだま・稲妻は、通った跡を短く残す
+    const TRAIL = { candleFlame: "#ffb04a", firefly: "#d8ff6a", hitodama: "#b0e0ff", lightning: "#fff27a", magma: "#ff5a1a", prism: "#ffffff" };
+    for (const pr of b.state.projectiles) {
+      const ch = P.findCharacter(pr.cid);
+      const col = ch && TRAIL[ch.normal.fx];
+      if (col && Math.random() < 0.7) {
+        b.fx.push({ kind: ch.normal.fx === "lightning" ? "bolt" : "spark", x: pr.x, y: pr.y, vx: (Math.random() - 0.5) * 30, vy: ch.normal.fx === "candleFlame" ? -30 : 0, g: 0, t: 0, life: 0.3, color: col, size: 3 });
+      }
+    }
 
     // 突進の炎の尾、かげわたり中の煙、吹っ飛び中の煙は、そのあいだずっと出しつづける
     for (const side of b.state.sides) {
@@ -524,6 +558,10 @@
   const sy = (y) => view.oy + y * view.s;
   const sd = (dir) => (view.flip ? -dir : dir); // sim の左右の向き → 画面の左右の向き
 
+  // 通常攻撃の見た目（normal-fx.js）へ渡す、今のカメラでの写し方
+  const NFX = P.NormalFx;
+  const fxView = (t) => ({ ctx, X: sx, Y: sy, k: view.s, size: CHAR_SIZE * view.s * view.charScale, sd, t });
+
   // ---- 描画 -------------------------------------------------------------
   function render(t) {
     const st = b.state;
@@ -540,12 +578,14 @@
 
     for (const z of st.zones) {
       if (z.kind === "trap") drawTrap(z, t);
-      else drawVine(z, t);
+      else if (z.kind === "vine") drawVine(z, t);
     }
     for (const side of st.sides) drawShadow(side.fighter);
     for (const side of st.sides) drawRing(side.fighter);
     for (const side of st.sides) drawBarrier(side.fighter, t);
     for (const side of st.sides) if (side.fighter) drawFighter(side.fighter, t);
+    // 噴き出す柱（erupt）は相手の体に重なって見えるよう、キャラより手前に描く
+    for (const z of st.zones) if (z.kind === "erupt") NFX.drawZone(fxView(t), z);
     for (const pr of st.projectiles) drawProjectile(pr, t);
     for (const p of b.fx) drawFx(p);
   }
@@ -938,42 +978,12 @@
     const a = f.action;
     if (!a) return;
     const k = a.t / a.dur;
-    const HW = S.BODY_W / 2;
     const midY = sy(f.y - S.BODY_H * 0.55);
-    if (a.kind === "punch") {
-      const reach = ch.stats.attackRange;
-      ctx.fillStyle = rgba(ch.color, 0.8 * (1 - k));
-      ctx.beginPath();
-      ctx.arc(sx(f.x + a.dir * (HW + reach * 0.6)), midY, size * (0.25 + k * 0.3), 0, Math.PI * 2);
-      ctx.fill();
-    } else if (a.kind === "claw") {
-      // 爪あとを当たるたびに描く
-      const gap = (ch.normal.params && ch.normal.params.gap) || 0.32;
-      ctx.strokeStyle = rgba(ch.color, 0.9 * (1 - (a.t % gap) / gap));
-      ctx.lineWidth = Math.max(2, size * 0.07);
-      const cx = sx(f.x + a.dir * (HW + ch.stats.attackRange * 0.5));
-      const flip = a.hi % 2 === 0 ? 1 : -1;
-      for (let i = -1; i <= 1; i++) {
-        ctx.beginPath();
-        ctx.moveTo(cx - size * 0.3 * flip + i * size * 0.14, midY - size * 0.3);
-        ctx.lineTo(cx + size * 0.3 * flip + i * size * 0.14, midY + size * 0.3);
-        ctx.stroke();
-      }
-    } else if (a.kind === "beam") {
-      const x0 = sx(f.x + a.dir * HW * 0.6);
-      const x1 = sx(f.x + a.dir * (HW * 0.6 + a.len));
-      ctx.lineCap = "round";
-      const bw = ((ch.normal.params && ch.normal.params.width) || 6) / 6;
-      ctx.strokeStyle = rgba(ch.color, 0.55 * (1 - k));
-      ctx.lineWidth = Math.max(6, 14 * view.s * bw);
-      ctx.beginPath();
-      ctx.moveTo(x0, midY);
-      ctx.lineTo(x1, midY);
-      ctx.stroke();
-      ctx.strokeStyle = `rgba(255, 255, 240, ${1 - k})`;
-      ctx.lineWidth = Math.max(2, 4 * view.s * bw);
-      ctx.stroke();
-    } else if (a.kind === "dash") {
+    if (a.normal) {
+      NFX.drawAction(fxView(b.state.time), f, ch, S);
+      return;
+    }
+    if (a.kind === "dash") {
       // 炎の尾：体の後ろに伸びる帯
       const g = ctx.createLinearGradient(sx(f.x - a.dir * 90), 0, sx(f.x), 0);
       g.addColorStop(0, rgba(ch.accent, 0));
@@ -1067,60 +1077,29 @@
     ctx.restore();
   }
 
+  // 弾。スキルの星（spread）だけここで描き、通常攻撃の弾は normal-fx.js がキャラごとに描き分ける
   function drawProjectile(pr, t) {
+    if (pr.kind !== "star") {
+      const owner = b.state.sides[pr.side] && b.state.sides[pr.side].fighter;
+      NFX.drawProjectile(fxView(t), pr, S, owner);
+      return;
+    }
     const px = sx(pr.x);
     const py = sy(pr.y);
     const r = Math.max(4, pr.radius * view.s);
     const c = charColors(pr.cid);
-    if (pr.kind === "shot") {
-      const g = ctx.createRadialGradient(px - r * 0.3, py - r * 0.3, r * 0.1, px, py, r);
-      g.addColorStop(0, "#ffffff");
-      g.addColorStop(0.4, c.main);
-      g.addColorStop(1, c.accent);
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(px, py, r, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (pr.kind === "star") {
-      ctx.fillStyle = c.main;
-      ctx.strokeStyle = c.accent;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      for (let i = 0; i < 10; i++) {
-        const a = t * 10 + (i * Math.PI) / 5;
-        const rr = i % 2 === 0 ? r * 1.3 : r * 0.55;
-        ctx.lineTo(px + Math.cos(a) * rr, py + Math.sin(a) * rr);
-      }
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    } else if (pr.kind === "lob" && pr.cid && pr.cid !== "wood") {
-      // 山なりの玉（どんぐり以外）：キャラの色の玉が回りながら飛ぶ
-      const ar = Math.max(5, 10 * view.s);
-      const g = ctx.createRadialGradient(px - ar * 0.3, py - ar * 0.3, ar * 0.1, px, py, ar);
-      g.addColorStop(0, "#ffffff");
-      g.addColorStop(0.35, c.main);
-      g.addColorStop(1, c.accent);
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(px, py, ar, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (pr.kind === "lob") {
-      // どんぐり：回りながら飛ぶ
-      const ar = Math.max(5, 9 * view.s);
-      ctx.save();
-      ctx.translate(px, py);
-      ctx.rotate(t * 8 * Math.sign(sd(pr.vx || 1)));
-      ctx.fillStyle = "#a0662e";
-      ctx.beginPath();
-      ctx.ellipse(0, ar * 0.2, ar * 0.8, ar, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = "#5c3a1a";
-      ctx.beginPath();
-      ctx.ellipse(0, -ar * 0.55, ar * 0.95, ar * 0.45, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+    ctx.fillStyle = c.main;
+    ctx.strokeStyle = c.accent;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = t * 10 + (i * Math.PI) / 5;
+      const rr = i % 2 === 0 ? r * 1.3 : r * 0.55;
+      ctx.lineTo(px + Math.cos(a) * rr, py + Math.sin(a) * rr);
     }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
   }
 
   function drawFx(p) {
@@ -1143,9 +1122,57 @@
       ctx.strokeText(p.text, tx, ty);
       ctx.fillStyle = p.color;
       ctx.fillText(p.text, tx, ty);
-    } else if (p.kind === "shard") {
-      diamond(px, py, p.size * Math.max(0.7, view.s), p.color);
-    } else if (p.kind === "smoke") {
+    } else if (p.kind === "shard" || p.kind === "rock") {
+      diamond(px, py, p.size * Math.max(0.7, view.s) * (p.kind === "rock" ? 1.2 : 1), p.color);
+    } else if (p.kind === "ring") {
+      // 広がる輪（閃光・天使の輪・泡が割れたとき）
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(px, py, p.size * view.s * (0.4 + (1 - a) * 0.9), 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (p.kind === "bubble") {
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(px, py, p.size * Math.max(0.7, view.s) * 1.2, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (p.kind === "star") {
+      const r = p.size * Math.max(0.7, view.s) * 1.4;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const an = p.t * 8 + (i * Math.PI) / 4;
+        const rr = i % 2 ? r * 0.35 : r;
+        ctx.lineTo(px + Math.cos(an) * rr, py + Math.sin(an) * rr);
+      }
+      ctx.fill();
+    } else if (p.kind === "slash" || p.kind === "needle" || p.kind === "bolt") {
+      // 進む向きの短い線（斬撃のかけら・とげ・電気）
+      const sp = Math.hypot(p.vx, p.vy) || 1;
+      const l = p.size * Math.max(0.7, view.s) * (p.kind === "slash" ? 3 : 2);
+      const ux = (sd(Math.sign(p.vx) || 1) * Math.abs(p.vx)) / sp;
+      const uy = p.vy / sp;
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = p.kind === "needle" ? 1.5 : 2.5;
+      ctx.beginPath();
+      if (p.kind === "bolt") {
+        ctx.moveTo(px - ux * l, py - uy * l);
+        ctx.lineTo(px - uy * l * 0.4, py + ux * l * 0.4);
+        ctx.lineTo(px + uy * l * 0.4, py - ux * l * 0.4);
+        ctx.lineTo(px + ux * l, py + uy * l);
+      } else {
+        ctx.moveTo(px - ux * l, py - uy * l);
+        ctx.lineTo(px + ux * l, py + uy * l);
+      }
+      ctx.stroke();
+    } else if (p.kind === "petal" || p.kind === "leaf" || p.kind === "drop") {
+      const r = p.size * Math.max(0.7, view.s);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.ellipse(px, py, r * (p.kind === "drop" ? 0.8 : 1.5), r * (p.kind === "drop" ? 1.2 : 0.6), p.kind === "drop" ? 0 : p.t * 9, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (p.kind === "smoke" || p.kind === "puff") {
       ctx.fillStyle = p.color;
       ctx.beginPath();
       ctx.arc(px, py, p.size * Math.max(0.7, view.s) * (1.4 - a * 0.6), 0, Math.PI * 2);

@@ -15,7 +15,8 @@ window.PUCHI.define([
       name: "どんぐりスロー",
       desc: "かたいどんぐりを山なりに投げる。少し遅いが重い一撃。",
       type: "lob",
-      params: { splash: 30, kb: 300, angle: 55 },
+      fx: "acorn",
+      params: { splash: 30, kb: 300, angle: 55, time: 0.55 },
     },
     skill: {
       name: "からみツタ",
@@ -23,7 +24,7 @@ window.PUCHI.define([
       type: "vine",
       params: { length: 190, width: 70, delay: 0.3, life: 1.1, rootTime: 1.6 },
     },
-    stats: { moveSpeed: 120, attack: 56, attackRange: 190, attackInterval: 0.9, skillPower: 87, skillCooldown: 10 },
+    stats: { moveSpeed: 120, attack: 40, attackRange: 190, attackInterval: 0.9, skillPower: 87, skillCooldown: 10 },
   },
   {
     id: "pokotake",
@@ -34,10 +35,11 @@ window.PUCHI.define([
     catchphrase: "森のすみでぽこぽこ増える、いたずらきのこ",
     look: { body: "egg", bw: 0.82, bh: 0.82, front: [{ k: "mushroomCap", color: "#4fae4a" }], eyes: "round", mouth: "o", faceY: 0.25 },
     normal: {
-      name: "ほうしボム",
-      desc: "胞子のかたまりを山なりに投げる。はじけた所の広い範囲に当たる。",
-      type: "lob",
-      params: { splash: 50, kb: 200, angle: 50, time: 0.5 },
+      name: "ほうしもくもく",
+      desc: "胞子の雲を前へ流す。雲はしばらくその場に漂い、ふれた相手に当たる。",
+      type: "cloud",
+      fx: "spores",
+      params: { speed: 200, radius: 28, life: 1.6, kb: 140, angle: 50 },
     },
     skill: {
       name: "しびれダケ",
@@ -45,7 +47,7 @@ window.PUCHI.define([
       type: "trap",
       params: { dist: 70, radius: 40, delay: 0.5, life: 7, kb: 420, angle: 75, max: 3 },
     },
-    stats: { moveSpeed: 130, attack: 41, attackRange: 170, attackInterval: 0.8, skillPower: 107, skillCooldown: 7 },
+    stats: { moveSpeed: 130, attack: 44, attackRange: 130, attackInterval: 1.0, skillPower: 107, skillCooldown: 7 },
   },
   {
     id: "togesabo",
@@ -56,10 +58,11 @@ window.PUCHI.define([
     catchphrase: "とげとげだけど花が好きな、無口なサボテン",
     look: { body: "capsule", front: ["spines", { k: "topFlower", color: "#ff7ab0" }], eyes: "dot", mouth: "flat" },
     normal: {
-      name: "トゲビンタ",
-      desc: "とげのついた腕ではたく。",
-      type: "melee",
-      params: { kb: 240, angle: 35 },
+      name: "トゲぐるぐる",
+      desc: "とげを立ててその場で回る。前と後ろの両方に 2 回当たる。2 回目で飛ばす。",
+      type: "spin",
+      fx: "cactusSpin",
+      params: { hits: 2, gap: 0.16, startup: 0.06, kb: [70, 230], angle: [20, 40], inv: 0.12 },
     },
     skill: {
       name: "トゲトゲよろい",
@@ -67,7 +70,7 @@ window.PUCHI.define([
       type: "barrier",
       params: { time: 2.5, radius: 100, kb: 560, angle: 45 },
     },
-    stats: { moveSpeed: 130, attack: 25, attackRange: 50, attackInterval: 0.6, skillPower: 76, skillCooldown: 9 },
+    stats: { moveSpeed: 130, attack: 27, attackRange: 30, attackInterval: 0.8, skillPower: 76, skillCooldown: 9 },
   },
   {
     id: "hanarin",
@@ -78,10 +81,11 @@ window.PUCHI.define([
     catchphrase: "ひなたで咲く、みんなの元気係",
     look: { body: "round", bw: 0.8, bh: 0.8, back: [{ k: "petals", color: "#ff9fc8", color2: "#ffd0e4" }], eyes: "happy", mouth: "smile" },
     normal: {
-      name: "かふんレーザー",
-      desc: "花粉の光線をまっすぐ撃つ。太めで当てやすい。",
-      type: "beam",
-      params: { width: 8, kb: 100, angle: 18 },
+      name: "はなさかポン",
+      desc: "相手の足元にぽんと花を咲かせ、花びらで小さく打ち上げる。出るのが早い。",
+      type: "erupt",
+      fx: "bloom",
+      params: { delay: 0.2, width: 60, height: 60, active: 0.15, kb: 220, angle: 70 },
     },
     skill: {
       name: "ひだまりのかおり",
@@ -89,7 +93,7 @@ window.PUCHI.define([
       type: "heal",
       params: { amount: 100, radius: 95, kb: 380, angle: 60 },
     },
-    stats: { moveSpeed: 140, attack: 23, attackRange: 150, attackInterval: 0.6, skillPower: 68, skillCooldown: 11 },
+    stats: { moveSpeed: 140, attack: 24, attackRange: 160, attackInterval: 0.65, skillPower: 68, skillCooldown: 11 },
   },
   {
     id: "tsururisu",
@@ -107,10 +111,11 @@ window.PUCHI.define([
       mouth: "w",
     },
     normal: {
-      name: "どんぐりかじり",
-      desc: "前歯で 3 回つづけてかじる。3 発目で飛ばす。",
-      type: "multi",
-      params: { hits: 3, gap: 0.31, kb: [40, 40, 220], angle: [10, 10, 40] },
+      name: "ぴょんかじり",
+      desc: "前へ小さく跳びかかって、かじりつく。足場へ移るのにも使える。",
+      type: "hop",
+      fx: "squirrelHop",
+      params: { lift: 360, speed: 280, time: 0.6, pad: 6, kb: 240, angle: 45 },
     },
     skill: {
       name: "しっぽスプリング",
@@ -118,7 +123,7 @@ window.PUCHI.define([
       type: "dash",
       params: { speed: 700, time: 0.28, knockback: 480, angle: 45 },
     },
-    stats: { moveSpeed: 170, attack: 20, attackRange: 44, attackInterval: 0.85, skillPower: 121, skillCooldown: 6 },
+    stats: { moveSpeed: 170, attack: 24, attackRange: 40, attackInterval: 0.85, skillPower: 121, skillCooldown: 6 },
   },
   {
     id: "tsunomusha",
@@ -130,9 +135,10 @@ window.PUCHI.define([
     look: { body: "box", bw: 0.95, front: ["shellLine", { k: "beetleHorn", color: "#3a3a2a" }], eyes: "angry", mouth: "flat", feet: "big" },
     normal: {
       name: "つのつき",
-      desc: "角で前を突く。遅いが重い。",
-      type: "melee",
-      params: { kb: 320, angle: 45 },
+      desc: "角を構えて前へ踏みこみ、突き飛ばす。遅いが重い。",
+      type: "lunge",
+      fx: "hornThrust",
+      params: { speed: 560, time: 0.14, recover: 0.18, kb: 330, angle: 40 },
     },
     skill: {
       name: "かちあげホーン",
@@ -140,7 +146,7 @@ window.PUCHI.define([
       type: "rise",
       params: { lift: 560, reach: 50, height: 60, kb: 680, angle: 78, time: 0.4, active: 0.28 },
     },
-    stats: { moveSpeed: 120, attack: 37, attackRange: 52, attackInterval: 0.85, skillPower: 102, skillCooldown: 8 },
+    stats: { moveSpeed: 120, attack: 29, attackRange: 40, attackInterval: 0.9, skillPower: 102, skillCooldown: 8 },
   },
   {
     id: "takenokko",
@@ -152,8 +158,9 @@ window.PUCHI.define([
     look: { body: "tri", bh: 1.05, front: ["sheath", "sprout"], eyes: "dot", mouth: "smile" },
     normal: {
       name: "ささのはシュリケン",
-      desc: "笹の葉を速く投げる。遠くまで届く。",
+      desc: "回る笹の葉を速く投げる。小さいが遠くまで届く。",
       type: "shot",
+      fx: "leafShuriken",
       params: { speed: 480, radius: 8, kb: 160, angle: 20 },
     },
     skill: {
@@ -162,6 +169,6 @@ window.PUCHI.define([
       type: "shade",
       params: { hideTime: 0.5, slashRange: 75, behind: 44, kb: 560, angle: 45 },
     },
-    stats: { moveSpeed: 155, attack: 17, attackRange: 230, attackInterval: 0.65, skillPower: 83, skillCooldown: 9 },
+    stats: { moveSpeed: 155, attack: 16, attackRange: 230, attackInterval: 0.65, skillPower: 83, skillCooldown: 9 },
   },
 ]);

@@ -67,4 +67,15 @@ console.log("勝率の分布: " + bands.map(([lo, hi]) => `${Math.round(lo * 100
 const byEl = {};
 for (const r of rows) (byEl[r.element] ||= []).push(r.rate);
 console.log("属性ごとの平均: " + Object.entries(byEl).map(([e, v]) => `${P.ELEMENTS[e].label} ${pct(v.reduce((a, b) => a + b, 0) / v.length)}`).join(" / "));
+// 片方が 9 割以上勝つ（勝ち点が試合数の 90% 以上、または 10% 以下）組み合わせの数
+let lopsided = 0;
+let pairs = 0;
+for (let i = 0; i < chars.length; i++) {
+  for (let j = i + 1; j < chars.length; j++) {
+    const r = pair[chars[i].id][chars[j].id] / games;
+    pairs++;
+    if (r >= 0.9 || r <= 0.1) lopsided++;
+  }
+}
+console.log(`片方が 9 割以上勝つ組み合わせ: ${lopsided} / ${pairs} 組`);
 if (jsonAt) writeFileSync(jsonAt, JSON.stringify({ games, rows, pair }, null, 1));

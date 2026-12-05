@@ -208,19 +208,14 @@
     const platUnder = (me) =>
       (me.grounded && P.BattleSim.STAGE.plats.find((p) => Math.abs(me.y - p.y) < 0.5 && me.x >= p.x0 && me.x <= p.x1)) || null;
 
-    // 居たい横の距離：通常攻撃の届く距離から決める。近接は相手に張りつき、飛び道具は届く距離の 8 割ほどを保つ
-    const preferredDistance = (ch) => {
-      const range = ch.stats.attackRange;
-      const t = ch.normal.type;
-      if (t === "melee" || t === "multi") return Math.max(26, range * 0.6);
-      return range * 0.77;
-    };
+    // 居たい横の距離：通常攻撃の当たる範囲（sim の normalProfile）から決める。
+    // 近接は相手に張りつき、飛び道具は届く距離の 7 割ほどを保つ
+    const preferredDistance = (prof) => (prof.close ? Math.max(26, (prof.reach - P.BattleSim.BODY_W) * 0.6) : prof.reach * 0.72);
 
     function think(state, side, me, foe) {
       const S = P.BattleSim;
       const R = S.ROOM;
       const ch = P.findCharacter(me.id);
-      const st = ch.stats;
       const dx = foe.x - me.x;
       const dy = foe.y - me.y; // 正なら相手が下
       const adx = Math.abs(dx);
@@ -228,8 +223,12 @@
       const out = neutral();
 
       // ---- 立ち回り：相手へ近づき、得意な距離を保つ ----
-      const melee = ch.normal.type === "melee" || ch.normal.type === "multi";
-      const pref = preferredDistance(ch);
+      const prof = S.normalProfile(ch);
+      const melee = prof.close;
+      let pref = preferredDistance(prof);
+      // 飛び道具どうしで自分のほうが射程が長ければ、相手の射程の少し外に立つ
+      const foeProf = S.normalProfile(P.findCharacter(foe.id));
+      if (!melee && !foeProf.close && foeProf.reach + 25 < prof.reach * 0.95) pref = Math.max(pref, foeProf.reach + 25);
       // 消えた相手（かげわたり中）は追わず、その場で出てくるのを待つ
       let mx = 0;
       if (foe.hidden) {
@@ -296,12 +295,12 @@
       }
 
       // 攻撃：相手のいる向きを向き、届く高さ・距離なら出す。向きを変えるため、少しだけ相手へ歩く
-      const reach = st.attackRange + S.BODY_W / 2 + 6;
-      const lowEnough = Math.abs(dy) < (ch.normal.type === "lob" ? 30 : 34);
-      const canHit = !foe.hidden && !foe.down && lowEnough && adx <= reach * (melee ? 1.05 : 0.95);
+      // 当たる高さ・距離は技ごと（上から落とす技・柱を噴き出す技は上下に離れていても届く。回る技は後ろにも当たる）
+      const heightOk = dy < 0 ? -dy <= prof.above : dy <= prof.below;
+      const canHit = !foe.hidden && !foe.down && heightOk && adx <= prof.reach * (melee ? 1.05 : 0.95);
       if (canHit && rand() < aggression) {
         out.attack = true;
-        if (me.dir !== toFoe) mx = toFoe * 0.3;
+        if (me.dir !== toFoe && !prof.omni) mx = toFoe * 0.3;
       }
 
       // スキル

@@ -13,9 +13,10 @@ window.PUCHI.define([
     look: { body: "fluffy", back: ["batWings"], front: ["horns"], eyes: "slit", mouth: "grin" },
     normal: {
       name: "シャドウクロー",
-      desc: "かげの爪で引っかく。2 回つづけて当たる。",
-      type: "multi",
-      params: { hits: 2, gap: 0.32, kb: [70, 260], angle: [10, 40] },
+      desc: "かげの爪で、下から上へ三日月形に引き裂く。相手を上へ浮かせる。",
+      type: "swing",
+      fx: "shadowCrescent",
+      params: { startup: 0.08, recover: 0.18, height: 45, back: 0.3, kb: 240, angle: 70 },
     },
     skill: {
       name: "かげわたり",
@@ -23,7 +24,7 @@ window.PUCHI.define([
       type: "shade",
       params: { hideTime: 0.55, slashRange: 75, behind: 44, kb: 600, angle: 40 },
     },
-    stats: { moveSpeed: 150, attack: 19, attackRange: 50, attackInterval: 0.7, skillPower: 87, skillCooldown: 9 },
+    stats: { moveSpeed: 150, attack: 30, attackRange: 54, attackInterval: 0.65, skillPower: 87, skillCooldown: 9 },
   },
   {
     id: "yurarin",
@@ -35,9 +36,10 @@ window.PUCHI.define([
     look: { body: "bell", bw: 0.88, bh: 1.05, feet: "none", back: [{ k: "sparkles", n: 2, color: "#d8c8ff" }], front: ["ghostBand"], eyes: "sleepy", mouth: "o", faceY: 0.1 },
     normal: {
       name: "ひとだま",
-      desc: "青白い火の玉を、ゆっくり飛ばす。",
-      type: "shot",
-      params: { speed: 260, radius: 12, kb: 160, angle: 30 },
+      desc: "青白い火の玉が 2 つ、まわりを回りながら外へ広がっていく。後ろの相手にも当たる。",
+      type: "orbit",
+      fx: "hitodama",
+      params: { count: 2, time: 1.0, spinRate: 7, r0: 22, radius: 10, kb: 140, angle: 40 },
     },
     skill: {
       name: "のろいのふだ",
@@ -45,7 +47,7 @@ window.PUCHI.define([
       type: "trap",
       params: { dist: 30, radius: 50, delay: 0.4, life: 7, kb: 420, angle: 70, max: 2 },
     },
-    stats: { moveSpeed: 135, attack: 27, attackRange: 210, attackInterval: 0.75, skillPower: 97, skillCooldown: 7 },
+    stats: { moveSpeed: 135, attack: 24, attackRange: 120, attackInterval: 0.95, skillPower: 97, skillCooldown: 7 },
   },
   {
     id: "kagenya",
@@ -65,10 +67,11 @@ window.PUCHI.define([
       mouth: "w",
     },
     normal: {
-      name: "かげねこパンチ",
-      desc: "すばやく 3 回つづけて引っかく。3 発目で飛ばす。",
+      name: "かげねこラッシュ",
+      desc: "すばやく 3 回引っかく。3 発目で飛ばす。",
       type: "multi",
-      params: { hits: 3, gap: 0.31, kb: [40, 40, 240], angle: [10, 10, 40] },
+      fx: "catScratch",
+      params: { hits: 3, gap: 0.18, startup: 0.05, inv: 0.14, kb: [40, 40, 240], angle: [10, 10, 40] },
     },
     skill: {
       name: "よかげダッシュ",
@@ -76,7 +79,7 @@ window.PUCHI.define([
       type: "dash",
       params: { speed: 720, time: 0.3, knockback: 520, angle: 35 },
     },
-    stats: { moveSpeed: 175, attack: 20, attackRange: 44, attackInterval: 0.8, skillPower: 126, skillCooldown: 7 },
+    stats: { moveSpeed: 175, attack: 12.9, attackRange: 44, attackInterval: 0.8, skillPower: 126, skillCooldown: 7 },
   },
   {
     id: "yofukuro",
@@ -97,9 +100,10 @@ window.PUCHI.define([
     },
     normal: {
       name: "やみのまなざし",
-      desc: "大きな目から、細い闇の光線を撃つ。",
+      desc: "大きな目に力をためて、2 本の闇の光線を放つ。出は遅いが遠くまで届く。",
       type: "beam",
-      params: { width: 6, kb: 130, angle: 18 },
+      fx: "owlGaze",
+      params: { startup: 0.12, width: 9, kb: 150, angle: 18 },
     },
     skill: {
       name: "はばたきつむじ",
@@ -107,7 +111,7 @@ window.PUCHI.define([
       type: "ring",
       params: { radius: 120, knockback: 560, angle: 65 },
     },
-    stats: { moveSpeed: 135, attack: 28, attackRange: 165, attackInterval: 0.7, skillPower: 122, skillCooldown: 9 },
+    stats: { moveSpeed: 135, attack: 44, attackRange: 190, attackInterval: 0.8, skillPower: 122, skillCooldown: 9 },
   },
   {
     id: "tsukikake",
@@ -119,9 +123,10 @@ window.PUCHI.define([
     look: { body: "bean", front: [{ k: "crescent", color: "#ffe9a0" }], back: [{ k: "sparkles", n: 3, color: "#fff2a8" }], eyes: "sleepy", mouth: "smile", ink: "#f4f0ff" },
     normal: {
       name: "つきのかけら",
-      desc: "月のかけらを山なりに投げる。",
-      type: "lob",
-      params: { splash: 36, kb: 260, angle: 55, time: 0.6 },
+      desc: "夜空から三日月のかけらを斜めに降らせる。着いた所で小さくはじける。",
+      type: "drop",
+      fx: "moonShard",
+      params: { delay: 0.15, height: 200, slant: 80, fallSpeed: 750, radius: 14, splash: 34, kb: 240, angle: 55 },
     },
     skill: {
       name: "つきよのいやし",
@@ -129,7 +134,7 @@ window.PUCHI.define([
       type: "heal",
       params: { amount: 85, radius: 95, kb: 430, angle: 55 },
     },
-    stats: { moveSpeed: 135, attack: 49, attackRange: 185, attackInterval: 0.85, skillPower: 83, skillCooldown: 11 },
+    stats: { moveSpeed: 135, attack: 34, attackRange: 190, attackInterval: 0.9, skillPower: 83, skillCooldown: 11 },
   },
   {
     id: "itogumon",
@@ -140,10 +145,11 @@ window.PUCHI.define([
     catchphrase: "天井からぶらさがって待ちぶせる、あやとり名人",
     look: { body: "round", bw: 0.88, bh: 0.82, back: ["spiderLegs"], feet: "flat", eyes: "many", eyeColor: "#ff6ab0", mouth: "fang", cheeks: false },
     normal: {
-      name: "いとだま",
-      desc: "丸めた糸を飛ばす。",
-      type: "shot",
-      params: { speed: 360, radius: 9, kb: 140, angle: 25 },
+      name: "いとだまヨーヨー",
+      desc: "糸をつけた玉をまっすぐ投げて、手もとへ引き戻す。行きと帰りで当たる。",
+      type: "boomer",
+      fx: "yoyo",
+      params: { time: 0.5, arc: 0, tether: true, radius: 10, kb: 150, angle: 25 },
     },
     skill: {
       name: "くものいとあみ",
@@ -151,7 +157,7 @@ window.PUCHI.define([
       type: "vine",
       params: { length: 170, width: 80, delay: 0.3, life: 1.2, rootTime: 1.5 },
     },
-    stats: { moveSpeed: 145, attack: 27, attackRange: 200, attackInterval: 0.7, skillPower: 87, skillCooldown: 9 },
+    stats: { moveSpeed: 145, attack: 22, attackRange: 160, attackInterval: 0.75, skillPower: 87, skillCooldown: 9 },
   },
   {
     id: "kabochan",
@@ -163,9 +169,10 @@ window.PUCHI.define([
     look: { body: "pumpkin", front: ["pumpkin"], eyes: "tri", mouth: "zigzag", eyeColor: "#ffd54a", cheeks: false },
     normal: {
       name: "かぼちゃずつき",
-      desc: "かたい頭で前へ頭突きする。遅いが重い。",
+      desc: "体を大きく反らしてから、重い頭突きをくり出す。出は遅いが強く飛ばす。",
       type: "melee",
-      params: { kb: 300, angle: 45 },
+      fx: "pumpkinHead",
+      params: { startup: 0.13, recover: 0.18, kb: 330, angle: 45 },
     },
     skill: {
       name: "からっぽガード",
@@ -173,6 +180,6 @@ window.PUCHI.define([
       type: "barrier",
       params: { time: 2.2, radius: 100, kb: 580, angle: 50 },
     },
-    stats: { moveSpeed: 125, attack: 31, attackRange: 48, attackInterval: 0.8, skillPower: 83, skillCooldown: 9 },
+    stats: { moveSpeed: 125, attack: 63, attackRange: 50, attackInterval: 0.85, skillPower: 83, skillCooldown: 9 },
   },
 ]);

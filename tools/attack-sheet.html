@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<!-- ぷちはじき — 35 体の通常攻撃を 1 枚に並べて見比べるシート（開発用）
+     本番と同じ battle-sim.js で通常攻撃を出し、normal-fx.js で描く。1 体につき 1 枠で、
+       - 点線：相手がいないときの、弾・当たり判定の通り道（軌道の違いを見るため）
+       - 絵：止まった相手を置いて出し、当たる直前のコマ
+     を描く。?phase=hit で「当たった直後」、?t=秒 で決まった時刻のコマにできる。 -->
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <title>ぷちはじき 通常攻撃シート</title>
+  <style>
+    body { margin: 0; background: #0b0e1c; color: #fff; font-family: system-ui, sans-serif; }
+    canvas { display: block; }
+  </style>
+</head>
+<body>
+  <canvas id="sheet"></canvas>
+  <script src="../characters.js"></script>
+  <script src="../characters/fire.js"></script>
+  <script src="../characters/water.js"></script>
+  <script src="../characters/wood.js"></script>
+  <script src="../characters/light.js"></script>
+  <script src="../characters/dark.js"></script>
+  <script src="../battle-sim.js"></script>
+  <script src="../normal-fx.js"></script>
+  <script>
+    "use strict";
+    const P = window.PUCHI;
+    const S = P.BattleSim;
+    const q = new URLSearchParams(location.search);
+    const PHASE = q.get("phase") || "pre"; // pre: 当たる直前 / hit: 当たった直後
+    const FIXED_T = q.has("t") ? Number(q.get("t")) : null;
+    const PW = 320; // 1 枠の大きさ（画面 px）
+    const PH = 230;
+    const HEAD = 44;
+    const K = 0.78; // sim の 1px → 画面
+    const NONE = { move: { x: 0, y: 0 } };
+    const ATK_X = -200;
+
+    function setup(ch, foeX) {
+      const st = S.createBattle([[ch.id], ["fire"]]);
+      st.phase = "fight";
+      const [a, f] = st.sides.map((s) => s.fighter);
+      a.x = ATK_X;
+      a.dir = 1;
+      a.skillCd = 99;
+      f.x = foeX;
+      f.dir = -1;
+      f.skillCd = 99;
+      return st;
+    }
+
+    // 相手を遠くに置いて、弾・技の通り道を 1.3 秒ぶん記録する
+    function trace(ch) {
+      const st = setup(ch, 600);
+      const paths = new Map();
+      const zones = [];
+      for (let i = 0; i < 80; i++) {
+        S.step(st, [i === 0 ? { ...NONE, attack: true } : NONE, NONE]);
+        S.drainEvents(st);
+        for (const pr of st.projectiles) {
+          if (!paths.has(pr.id)) paths.set(pr.id, []);
+          paths.get(pr.id).push([pr.x, pr.y]);
+        }
+        for (const z of st.zones) if (!zones.some((o) => o.id === z.id)) zones.push({ ...z });
+        const a = st.sides[0].fighter;
+        if (a.action && a.action.normal && (a.action.kind === "hop" || a.action.kind === "lunge")) {
+          if (!paths.has("body")) paths.set("body", []);
+          paths.get("body").push([a.x, a.y - S.BODY_H * 0.5]);
+        }
+      }
+      return { paths: [...paths.values()], zones };
+    }
+
+    // 止まった相手に出して、当たる直前（または当たった直後）のコマの状態を返す
+    function frame(ch) {
+      const d = S.normalProfile(ch).test;
+      let st = setup(ch, ATK_X + d);
+      let hitTick = -1;
+      for (let i = 0; i < 90 && hitTick < 0; i++) {
+        S.step(st, [i === 0 ? { ...NONE, attack: true } : NONE, NONE]);
+        if (S.drainEvents(st).some((e) => e.type === "hit" && e.by === 0)) hitTick = i;
+      }
+      // 当たる瞬間のコマ。ただし弾は当たると消えるので、弾・地面の技は 1 コマ前にする
+      const want = FIXED_T !== null ? Math.round(FIXED_T * 60) : PHASE === "hit" ? hitTick + 3 : Math.max(1, hitTick);
+      st = setup(ch, ATK_X + d);
+      let prev = null;
+      for (let i = 0; i <= want; i++) {
+        prev = JSON.parse(JSON.stringify(st));
+        S.step(st, [i === 0 ? { ...NONE, attack: true } : NONE, NONE]);
+        S.drainEvents(st);
+      }
+      if (PHASE === "pre" && FIXED_T === null && prev && (prev.projectiles.length || prev.zones.length)) st = prev;
+      return { st, hitTick };
+    }
+
+    const cols = P.ELEMENT_ORDER;
+    const rows = 7;
+    const cv = document.getElementById("sheet");
+    const W = PW * cols.length;
+    const H = HEAD + PH * rows;
+    cv.width = W;
+    cv.height = H;
+    const ctx = cv.getContext("2d");
+    ctx.fillStyle = "#0b0e1c";
+    ctx.fillRect(0, 0, W, H);
+    ctx.font = "900 20px system-ui, sans-serif";
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#fff";
+    ctx.fillText(`ぷちはじき 通常攻撃シート（${PHASE === "hit" ? "当たった直後" : FIXED_T !== null ? `t=${FIXED_T}s` : "当たる直前"}／点線は通り道）`, 12, HEAD / 2);
+
+    cols.forEach((el, ci) => {
+      const list = P.CHARACTERS.filter((c) => c.element === el);
+      list.forEach((ch, ri) => {
+        const x0 = ci * PW;
+        const y0 = HEAD + ri * PH;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x0, y0, PW, PH);
+        ctx.clip();
+        // 枠の背景と床
+        const g = ctx.createLinearGradient(0, y0, 0, y0 + PH);
+        g.addColorStop(0, "#2a3260");
+        g.addColorStop(1, "#4a4a7a");
+        ctx.fillStyle = g;
+        ctx.fillRect(x0, y0, PW, PH);
+        const ox = x0 + 46 - ATK_X * K;
+        const oy = y0 + PH - 26;
+        const X = (x) => ox + x * K;
+        const Y = (y) => oy + y * K;
+        ctx.fillStyle = "#7a5a3a";
+        ctx.fillRect(x0, oy, PW, PH);
+        ctx.fillStyle = "#c98f55";
+        ctx.fillRect(x0, oy, PW, 4);
+
+        const { paths, zones } = trace(ch);
+        const { st, hitTick } = frame(ch);
+        // 通り道（点線）
+        ctx.setLineDash([3, 4]);
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = "rgba(255,255,255,0.55)";
+        for (const path of paths) {
+          ctx.beginPath();
+          path.forEach(([x, y], i) => (i ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y))));
+          ctx.stroke();
+        }
+        for (const z of zones) {
+          if (z.kind !== "erupt") continue;
+          ctx.strokeRect(X(z.x - z.w / 2), Y(z.y - z.h), z.w * K, z.h * K);
+        }
+        ctx.setLineDash([]);
+        // 届く範囲の目安（normalProfile の reach）
+        const prof = S.normalProfile(ch);
+        ctx.strokeStyle = "rgba(255, 220, 120, 0.35)";
+        ctx.beginPath();
+        ctx.moveTo(X(ATK_X + prof.reach), oy - 6);
+        ctx.lineTo(X(ATK_X + prof.reach), oy + 6);
+        ctx.stroke();
+
+        const v = { ctx, X, Y, k: K, size: 46 * K, sd: (d) => d, t: st.time };
+        const [a, f] = st.sides.map((s) => s.fighter);
+        P.drawCharacter(ctx, P.findCharacter(f.id), X(f.x), Y(f.y), 46 * K, 0.3, { shadow: false, look: -1 });
+        P.drawCharacter(ctx, ch, X(a.x), Y(a.y), 46 * K, 0, { shadow: false, look: 1 });
+        for (const z of st.zones) P.NormalFx.drawZone(v, z);
+        if (a.action) P.NormalFx.drawAction(v, a, ch, S);
+        for (const pr of st.projectiles) P.NormalFx.drawProjectile(v, pr, S, a);
+
+        // 札：名前・技名・type / fx
+        ctx.fillStyle = "rgba(0,0,0,0.55)";
+        ctx.fillRect(x0, y0, PW, 40);
+        ctx.fillStyle = P.ELEMENTS[ch.element].color;
+        ctx.font = "800 15px system-ui, sans-serif";
+        ctx.textBaseline = "top";
+        ctx.fillText(`${ch.name}「${ch.normal.name}」`, x0 + 8, y0 + 4);
+        ctx.fillStyle = "#dde";
+        ctx.font = "12px ui-monospace, monospace";
+        ctx.fillText(`${ch.normal.type} / ${ch.normal.fx}  ${hitTick >= 0 ? `当たり ${(hitTick / 60).toFixed(2)}s` : "当たらない"}`, x0 + 8, y0 + 23);
+        ctx.restore();
+        ctx.strokeStyle = "#0b0e1c";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x0, y0, PW, PH);
+      });
+    });
+    document.title += " ready";
+  </script>
+</body>
+</html>

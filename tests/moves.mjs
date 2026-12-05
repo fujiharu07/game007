@@ -44,17 +44,9 @@ function run(st, script, secs = 3) {
   return evs;
 }
 
+// 通常攻撃を出す相手の距離（中心どうし）。技ごとの目安は sim の normalProfile が持つ
 function normalDistance(ch) {
-  const r = ch.stats.attackRange;
-  switch (ch.normal.type) {
-    case "melee":
-    case "multi":
-      return HW * 2 + r * 0.5;
-    case "lob":
-      return r * 0.7;
-    default:
-      return r * 0.6;
-  }
+  return S.normalProfile(ch).test;
 }
 
 function skillDistance(ch) {

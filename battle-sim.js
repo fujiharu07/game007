@@ -45,7 +45,7 @@
   const BODY_H = 40; // 高さ（足元から上へ）
   const HW = BODY_W / 2;
   const HP_PER_CRYSTAL = 100; // attack 100 でクリスタル 1 個
-  const INVULN = 0.3; // 被弾後の無敵時間（秒）。闇の 2 連爪（0.32 秒間隔）は両方当たる
+  const INVULN = 0.3; // 被弾後の無敵時間（秒）。0.31 秒おきの連続攻撃（サメハヤのかみつき）は両方当たる。もっと細かく当てる技は params.inv で短くする
   const SPAWN_X = 300; // 出撃位置（中心からの距離）
   const FIRST_SKILL_CD = 3; // 出撃直後のスキルのクールダウン
   const INPUT_BUFFER = 0.2; // 技の最中に押された攻撃・スキルを、この秒数だけ覚えておいて、終わりしだい出す
@@ -309,6 +309,9 @@
     const a = f.action;
     if (a && a.kind === "dash") {
       f.vx = a.dir * ch.skill.params.speed;
+    } else if (a && (a.kind === "hop" || (a.kind === "lunge" && a.t < a.go))) {
+      // 跳びかかり・踏みこみの間は、前へ決まった速さで進む
+      f.vx = a.dir * a.speed;
     } else if (stunned) {
       // 空中では勢いがゆっくり落ち、地面に着いたら摩擦で止まる
       f.vx *= Math.exp((f.grounded ? -6 : -0.8) * dt);
@@ -345,6 +348,10 @@
         return 0.3;
       case "rise":
         return 0.8;
+      case "tongue":
+      case "quake":
+      case "flash":
+        return 0.25; // 大きく出す技は、その場でふんばる
       default:
         return 0.55; // 通常攻撃の最中は少しだけ動ける
     }
@@ -445,41 +452,233 @@
   }
 
   // ---- 通常攻撃 ---------------------------------------------------------
+  // 通常攻撃はキャラごとに type（動き方）と params（その動きの値）を持つ。type の一覧と params の意味は
+  // characters.js の先頭にある。当たったときのダメージはどれも stats.attack（得意な属性なら ×1.2）。
+  // 弾・地面から出るものは state.projectiles / state.zones に、体の前に出すものは f.action に入れる。
+  // どれも JSON にできる値だけで持ち、乱数は使わない（同じ入力なら同じ結果になる）。
   function startNormal(state, f, ch) {
     const st = ch.stats;
     const p = ch.normal.params || {};
+    const R = st.attackRange;
     f.atkCd = st.attackInterval;
     const dir = f.dir;
+    const act = (kind, dur, hits = [], extra) => {
+      f.action = { kind, normal: true, t: 0, dur, hits, hi: 0, dir, ...extra };
+    };
+    // 弾を撃つ・投げるだけの技は、出した側の動作を短く見せる
+    const shoot = (dur = 0.15) => act("shoot", dur);
+    const proj = (kind, tilt, o, extra) => addProjectile(state, f, kind, dir, tilt, { dmg: st.attack, ...o }, extra);
     switch (ch.normal.type) {
-      case "melee":
-        f.action = { kind: "punch", normal: true, t: 0, dur: 0.22, hits: [0.07], hi: 0, dir };
+      case "melee": {
+        const s = p.startup ?? 0.07;
+        act("punch", s + (p.recover ?? 0.15), [s]);
         break;
+      }
       case "multi": {
         const hits = [];
-        for (let i = 0; i < (p.hits || 2); i++) hits.push(0.06 + i * (p.gap || 0.32));
-        f.action = { kind: "claw", normal: true, t: 0, dur: hits[hits.length - 1] + 0.12, hits, hi: 0, dir };
+        for (let i = 0; i < (p.hits || 2); i++) hits.push((p.startup ?? 0.06) + i * (p.gap || 0.32));
+        act("claw", hits[hits.length - 1] + 0.12, hits);
+        break;
+      }
+      case "swing": {
+        const s = p.startup ?? 0.1;
+        act("swing", s + (p.recover ?? 0.2), [s]);
         break;
       }
       case "shot":
-        addProjectile(state, f, "shot", dir, 0, {
-          speed: p.speed || 380,
-          maxDist: st.attackRange,
-          dmg: st.attack,
-          radius: p.radius || 9,
-          kb: p.kb || 150,
-          angle: p.angle ?? 20,
-        });
-        f.action = { kind: "shoot", normal: true, t: 0, dur: 0.15, hits: [], hi: 0, dir };
+        proj("shot", 0, { speed: p.speed || 380, maxDist: R, radius: p.radius || 9, kb: p.kb || 150, angle: p.angle ?? 20 });
+        shoot();
         break;
       case "lob":
         throwLob(state, f, ch, dir);
-        f.action = { kind: "throw", normal: true, t: 0, dur: 0.25, hits: [], hi: 0, dir };
+        shoot(0.25);
         break;
-      case "beam":
-        f.action = { kind: "beam", normal: true, t: 0, dur: 0.14, hits: [0.03], hi: 0, dir, len: st.attackRange };
+      case "beam": {
+        const s = p.startup ?? 0.03;
+        act("beam", s + 0.11, [s], { len: R });
         break;
+      }
+      case "wave":
+        // 上下に揺れながら進む弾。shape: "sine"（なめらか）/ "zigzag"（折れ線）
+        proj("wave", 0, { speed: p.speed || 300, maxDist: R, radius: p.radius || 10, kb: p.kb || 150, angle: p.angle ?? 25 }, {
+          y0: f.y - BODY_H * 0.55,
+          amp: p.amp || 22,
+          wl: p.wavelength || 90,
+          zig: p.shape === "zigzag",
+        });
+        shoot();
+        break;
+      case "spray": {
+        // 細かい粒を扇に吐く。粒は短い距離で消える。同時に当たっても、無敵時間で 1 発ぶんだけ効く
+        const n = p.count || 4;
+        const spread = p.spread || 0.3;
+        for (let i = 0; i < n; i++) {
+          const a = n === 1 ? 0 : -spread + (2 * spread * i) / (n - 1);
+          const reach = R * (0.8 + 0.2 * (((i * 7) % n) / Math.max(1, n - 1)));
+          proj("spray", a, { speed: (p.speed || 360) * (1 - 0.06 * (i % 2)), maxDist: reach, radius: p.radius || 8, kb: p.kb || 120, angle: p.angle ?? 20 }, { slot: i });
+        }
+        shoot(0.2);
+        break;
+      }
+      case "rapid": {
+        // n 発を gap 秒おきに撃つ（撃つ時刻は hits に入れ、progressAction で弾を出す）
+        const n = p.count || 3;
+        const times = [];
+        for (let i = 0; i < n; i++) times.push(i * (p.gap || 0.1));
+        act("rapid", times[n - 1] + 0.12, times);
+        break;
+      }
+      case "whip": {
+        const s = p.startup ?? 0.12;
+        act("whip", s + (p.recover ?? 0.22), [s]);
+        break;
+      }
+      case "tongue":
+        // 舌をのばして戻す。のびている途中で先が当たったら、相手を手前へ引き寄せる
+        act("tongue", (p.out || 0.14) + (p.back || 0.18), [], { struck: false });
+        break;
+      case "drop": {
+        // 前の相手の真上（いなければ前の地点）に出て、上から落ちてくる。
+        // 高さが DROP_REACH より離れた相手はねらわない（別の段の相手を一方的に撃てないように）
+        const foe = opponentOf(state, f.side);
+        const level = foe && Math.abs(foe.y - f.y) <= DROP_REACH;
+        const along = level ? aimAlong(state, f, dir, R * 1.2, R * 0.7, (p.delay ?? 0.25) + (p.height || 240) * 0.7 / (p.fallSpeed || 900)) : R * 0.7;
+        const d = Math.max(p.minDist || 30, Math.min(R, along));
+        const ty = level && along !== R * 0.7 ? foe.y : f.y;
+        const tx = clampX(f.x + dir * d);
+        const gy = groundBelow(tx, ty - 1);
+        // 近い相手ほど低い所から落とす（出が早くなる）。遠いと height いっぱいの高さから
+        const fall = (p.height || 240) * (0.45 + 0.55 * Math.min(1, d / R));
+        const slant = p.slant || 0; // 斜めに落とす横のずれ（後ろから前へ）
+        const top = Math.max(ROOM.top + 12, gy - fall);
+        state.projectiles.push({
+          id: state.nextId++, side: f.side, kind: "drop", cid: f.id,
+          // 斜めに落とすものは、ねらった相手の体の真ん中の高さ（aimY）で tx を通る線に沿って落ちる
+          x: tx - dir * slant, y: top, top, aimY: Math.min(gy, ty) - BODY_H / 2, vx: 0, vy: 0, tx, gy, slant, dir, splash: p.splash || 0,
+          t: 0, delay: p.delay ?? 0.25, fallSpeed: p.fallSpeed || 900,
+          dmg: st.attack, radius: p.radius || 12, kb: p.kb || 180, angle: p.angle ?? -20,
+        });
+        act("summon", 0.25);
+        break;
+      }
+      case "float":
+        // ゆっくり浮かぶ泡。だんだん止まり、life 秒で割れて pop の範囲に当たる
+        proj("float", 0, { speed: p.speed || 260, maxDist: 9999, radius: p.radius || 16, kb: p.kb || 160, angle: p.angle ?? 60 }, {
+          t: 0, life: p.life || 1.1, drag: p.drag || 2.2, rise: p.rise || 40, pop: p.pop || 40,
+        });
+        shoot(0.2);
+        break;
+      case "erupt": {
+        // 自分が立つ高さの地面の、前の相手の足元から、少しおいて柱が噴き出す（上の段の相手には柱の高さまで届く）
+        const along = aimAlong(state, f, dir, R * 1.2, R * 0.7, (p.delay ?? 0.3) * 0.8);
+        const d = Math.max(p.minDist || 40, Math.min(R, along));
+        const tx = clampX(f.x + dir * d);
+        state.zones.push({
+          id: state.nextId++, side: f.side, kind: "erupt", cid: f.id,
+          x: tx, y: groundBelow(tx, f.y - 1), dir,
+          // 近い相手ほど早く噴き出す（遠いと delay いっぱい待つ）
+          w: p.width || 50, h: p.height || 110, delay: (p.delay ?? 0.3) * (0.5 + 0.5 * Math.min(1, d / R)), active: p.active || 0.2,
+          life: (p.delay ?? 0.3) + (p.active || 0.2) + 0.25,
+          t: 0, done: false,
+        });
+        act("summon", 0.3);
+        break;
+      }
+      case "cloud":
+        // ゆっくり前へ流れて止まり、しばらくその場に漂う。ふれた相手に 1 度当たって消える
+        proj("cloud", 0, { speed: p.speed || 220, maxDist: 9999, radius: p.radius || 26, kb: p.kb || 120, angle: p.angle ?? 40 }, {
+          t: 0, life: p.life || 1.4, stopAt: R, x0: f.x,
+        });
+        shoot(0.2);
+        break;
+      case "spin": {
+        // その場で回って、前後どちらの相手にも当てる
+        const hits = [];
+        for (let i = 0; i < (p.hits || 2); i++) hits.push((p.startup ?? 0.06) + i * (p.gap || 0.16));
+        act("spin", hits[hits.length - 1] + 0.12, hits);
+        break;
+      }
+      case "hop":
+        // 前へ小さく跳びかかる。跳んでいる間に体が相手にふれたら当たる（1 回だけ）
+        f.vy = -(p.lift || 380);
+        f.grounded = false;
+        f.fastFall = false;
+        act("hop", p.time || 0.6, [], { struck: false, speed: p.speed || 260 });
+        break;
+      case "lunge":
+        // 前へ短く踏みこむ。踏みこんでいる間、体の前に当たり判定を出す（1 回だけ）
+        act("lunge", (p.time || 0.16) + (p.recover ?? 0.14), [], { struck: false, speed: p.speed || 520, go: p.time || 0.16 });
+        break;
+      case "flash": {
+        const s = p.startup ?? 0.08;
+        act("flash", s + 0.16, [s], { len: R });
+        break;
+      }
+      case "homing":
+        // ゆっくり曲がって相手を追う弾
+        proj("homing", 0, { speed: p.speed || 220, maxDist: R, radius: p.radius || 9, kb: p.kb || 130, angle: p.angle ?? 30 }, { turn: p.turn || 2.5 });
+        shoot();
+        break;
+      case "bounce":
+        // 床・足場ではずみながら転がる玉
+        proj("bounce", -(p.toss ?? 0.5), { speed: p.speed || 300, maxDist: R, radius: p.radius || 11, kb: p.kb || 180, angle: p.angle ?? 40 }, {
+          bv: p.bounceV || 380, bounces: 0, maxBounces: p.bounces || 3,
+        });
+        shoot(0.2);
+        break;
+      case "boomer":
+        // 前へ飛んで戻ってくる。行きと帰りで 1 回ずつ当たる。arc は行きで上へ、帰りで下へふくらむ高さ
+        proj("boomer", 0, { speed: 0, maxDist: R, radius: p.radius || 11, kb: p.kb || 150, angle: p.angle ?? 30 }, {
+          t: 0, T: p.time || 0.8, x0: f.x + dir * HW, y0: f.y - BODY_H * 0.55, arc: p.arc || 0, legs: [false, false], dir,
+          tether: !!p.tether,
+        });
+        shoot(0.2);
+        break;
+      case "split":
+        // まっすぐ飛び、splitAt まで来たら 3 本に分かれる
+        proj("split", 0, { speed: p.speed || 500, maxDist: R, radius: p.radius || 8, kb: p.kb || 130, angle: p.angle ?? 15 }, {
+          splitAt: p.splitAt || R * 0.4, fan: p.fan || 0.28,
+        });
+        shoot();
+        break;
+      case "orbit": {
+        // 体のまわりを回りながら、だんだん外へ広がる（うずまき）玉を n 個出す
+        const n = p.count || 2;
+        for (let i = 0; i < n; i++) {
+          state.projectiles.push({
+            id: state.nextId++, side: f.side, kind: "orbit", cid: f.id, owner: f.mi,
+            x: f.x, y: f.y - BODY_H / 2, vx: 0, vy: 0, t: 0, T: p.time || 0.9,
+            a0: (i * Math.PI * 2) / n, w: (p.spinRate || 7) * dir, r0: p.r0 || 22, r1: R,
+            dmg: st.attack, radius: p.radius || 9, kb: p.kb || 140, angle: p.angle ?? 40,
+          });
+        }
+        act("summon", 0.2);
+        break;
+      }
+      case "quake": {
+        // 地面をたたき（目の前に当たる）、そこから地面を這う衝撃波を出す
+        const s = p.startup ?? 0.18;
+        act("quake", s + 0.2, [s]);
+        break;
+      }
     }
-    state.events.push({ type: "attack", side: f.side, id: f.id });
+    state.events.push({ type: "attack", side: f.side, id: f.id, kind: ch.normal.type, x: f.x, y: f.y, dir });
+  }
+
+  const DROP_REACH = 80; // 上から落とす技がねらう、高さの差の上限
+  const clampX = (x) => Math.max(ROOM.left + 12, Math.min(ROOM.right - 12, x));
+
+  // 前の向きに maxAlong 以内に、見えている相手がいれば、その横の距離。いなければ def。
+  // lead 秒後に相手がいそうな所（今の横の速さのまま LEAD_K の割合だけ進む）をねらう。
+  // 置き撃ちの技が、止まった相手にだけ当たり、走ってくる相手に外れつづける、にならないように
+  const LEAD_K = 0.8;
+  function aimAlong(state, f, dir, maxAlong, def, lead = 0) {
+    const foe = opponentOf(state, f.side);
+    if (foe && !foe.hidden && !foe.down) {
+      const along = (foe.x + foe.vx * lead * LEAD_K - f.x) * dir;
+      if (along > 0 && along <= maxAlong) return along;
+    }
+    return def;
   }
 
   // どんぐりは山なりに飛び、床か相手に当たった所ではじける。前に相手がいれば、その足元をねらう
@@ -488,11 +687,12 @@
     const p = ch.normal.params || {};
     const foe = opponentOf(state, f.side);
     let dist = st.attackRange;
-    const flight = p.time || LOB_TIME;
     if (foe && !foe.hidden && !foe.down) {
-      const along = (foe.x - f.x) * dir;
+      const along = (foe.x + foe.vx * (p.time || LOB_TIME) * 0.75 * LEAD_K - f.x) * dir;
       if (along > 0 && along <= st.attackRange * 1.2) dist = Math.min(st.attackRange, Math.max(40, along));
     }
+    // 近い相手ほど低く速く投げる（遠い相手には time 秒の高い弧）
+    const flight = (p.time || LOB_TIME) * (0.5 + 0.5 * (dist / st.attackRange));
     state.projectiles.push({
       id: state.nextId++,
       side: f.side,
@@ -507,6 +707,67 @@
       kb: p.kb || 300,
       angle: p.angle ?? 55,
     });
+  }
+
+  // CPU と テストが使う、通常攻撃の「当たる範囲」の目安。
+  //   reach: 当たる横の距離（自分の中心から相手の中心まで）
+  //   above / below: 相手がこれだけ上 / 下にいても当たる（px）
+  //   omni: 後ろの相手にも当たる（向きを合わせなくてよい）
+  //   close: 相手に張りつく技（近接）
+  //   test: テストで、止まった相手を置く距離（中心どうし）
+  function normalProfile(ch) {
+    const p = ch.normal.params || {};
+    const R = ch.stats.attackRange;
+    const near = (extra = 0) => ({ reach: HW * 2 + R + extra, above: 34, below: 34, omni: false, close: true, test: HW * 2 + (R + extra) * 0.5 });
+    switch (ch.normal.type) {
+      case "melee":
+      case "multi":
+        return near();
+      case "swing":
+        return { ...near(), above: (p.height || 50) + 20 };
+      case "whip":
+        return { ...near(), close: false, test: HW * 2 + R * 0.75 };
+      case "tongue":
+        return { ...near(), close: false, test: HW * 2 + R * 0.7 };
+      case "lunge": {
+        const go = (p.speed || 520) * (p.time || 0.16) * 0.8;
+        return { ...near(go), test: HW * 2 + R * 0.5 + go * 0.5 };
+      }
+      case "hop": {
+        const d = (p.speed || 260) * (p.time || 0.6) * 0.7;
+        return { reach: HW * 2 + d, above: 60, below: 34, omni: false, close: true, test: HW * 2 + d * 0.6 };
+      }
+      case "spin":
+        return { reach: HW * 2 + R, above: R * 0.6, below: 30, omni: true, close: true, test: HW * 2 + R * 0.4 };
+      case "flash":
+        return { reach: HW + R, above: 30 + R * 0.35, below: 30 + R * 0.25, omni: false, close: false, test: HW + R * 0.6 };
+      case "quake":
+        return { reach: HW + R, above: 10, below: 10, omni: false, close: false, test: HW + R * 0.6 };
+      case "orbit":
+        return { reach: R * 0.95, above: R * 0.7, below: R * 0.5, omni: true, close: false, test: R * 0.7 };
+      case "lob":
+        return { reach: HW + R, above: 30, below: 30, omni: false, close: false, test: R * 0.7 };
+      case "drop":
+        return { reach: HW + R, above: DROP_REACH, below: DROP_REACH, omni: false, close: false, test: R * 0.6 };
+      case "erupt":
+        return { reach: HW + R, above: (p.height || 110) - 20, below: 10, omni: false, close: false, test: R * 0.6 };
+      case "wave":
+        return { reach: HW + R, above: 34 + (p.amp || 22) * 0.5, below: 34 + (p.amp || 22) * 0.5, omni: false, close: false, test: R * 0.6 };
+      case "homing":
+        return { reach: HW + R * 0.9, above: 120, below: 90, omni: false, close: false, test: R * 0.6 };
+      case "boomer":
+        return { reach: HW + R, above: 34 + (p.arc || 0) * 0.6, below: 34, omni: false, close: false, test: R * 0.6 };
+      case "float":
+        return { reach: HW + R, above: 60, below: 20, omni: false, close: false, test: R * 0.6 };
+      case "cloud":
+        return { reach: HW + R, above: 40, below: 30, omni: false, close: false, test: R * 0.7 };
+      case "bounce":
+        return { reach: HW + R, above: 20, below: 30, omni: false, close: false, test: R * 0.6 };
+      case "spray":
+        return { reach: HW + R * 0.85, above: 30 + R * Math.sin(p.spread || 0.3) * 0.6, below: 30 + R * Math.sin(p.spread || 0.3) * 0.6, omni: false, close: false, test: R * 0.55 };
+      default: // shot・beam・rapid・split
+        return { reach: HW + R, above: 34, below: 34, omni: false, close: false, test: R * 0.6 };
+    }
   }
 
   // ---- スキル -----------------------------------------------------------
@@ -638,23 +899,78 @@
     a.t += dt;
     const foe = opponentOf(state, f.side);
 
-    // 決まった時刻に当たり判定を出す技（パンチ・爪・ビーム・渦）
+    // 決まった時刻に当たり判定を出す技（パンチ・爪・ビーム・渦など）。連射・地面たたきは、この時刻に弾を出す
     while (a.hi < a.hits.length && a.t >= a.hits[a.hi]) {
       const i = a.hi++;
+      const np = ch.normal.params || {};
+      if (a.kind === "rapid") {
+        // 連射：撃つ時刻ごとに小さな弾を 1 発。少しずつ上下にずらす
+        const tilt = (np.jitter || 0.05) * (i % 2 === 0 ? -1 : 1) * (i === 0 ? 0 : 1);
+        addProjectile(state, f, "bullet", a.dir, tilt, {
+          speed: np.speed || 520, maxDist: st.attackRange, dmg: st.attack, radius: np.radius || 6, kb: pick(np.kb, i, 90), angle: np.angle ?? 15,
+        }, { inv: np.inv ?? 0.08, slot: i });
+        continue;
+      }
+      if (a.kind === "quake") {
+        // 地面をたたいた瞬間：目の前に当て、地面を這う衝撃波を出す（空中では衝撃波は出ない）
+        if (foe && inMeleeReach(f, foe, np.slam || 30, a.dir)) hit(state, f.side, foe, st.attack, np.kb || 200, np.angle ?? 60, a.dir, "quake");
+        if (f.grounded) {
+          state.projectiles.push({
+            id: state.nextId++, side: f.side, kind: "quake", cid: f.id,
+            x: f.x + a.dir * (HW + 10), y: f.y, vx: a.dir * (np.speed || 360), vy: 0, travel: 0, maxDist: st.attackRange,
+            dmg: st.attack, radius: np.waveH || 26, kb: np.kb || 200, angle: np.angle ?? 60,
+          });
+        }
+        continue;
+      }
       if (!foe) continue;
       if (a.kind === "punch" || a.kind === "claw") {
-        const p = ch.normal.params || {};
-        const kb = pick(p.kb, i, 200);
-        const ang = pick(p.angle, i, 35);
-        if (inMeleeReach(f, foe, st.attackRange, a.dir)) hit(state, f.side, foe, st.attack, kb, ang, a.dir, a.kind);
+        const kb = pick(np.kb, i, 200);
+        const ang = pick(np.angle, i, 35);
+        if (inMeleeReach(f, foe, st.attackRange, a.dir)) hit(state, f.side, foe, st.attack, kb, ang, a.dir, a.kind, np.inv);
+      } else if (a.kind === "swing") {
+        // 振り下ろし・振り上げ：頭の上から前までの扇（四角で近似）。少し後ろまで届く
+        const h = np.height || 50;
+        const xa = f.x - a.dir * HW * (np.back ?? 0.6);
+        const xb = f.x + a.dir * (HW + st.attackRange);
+        if (rectHitsBody(Math.min(xa, xb), f.y - BODY_H - h, Math.max(xa, xb), f.y + 6, foe)) {
+          hit(state, f.side, foe, st.attack, np.kb || 250, np.angle ?? 40, a.dir, "swing");
+        }
       } else if (a.kind === "beam") {
-        const p = ch.normal.params || {};
-        const w = p.width || 6;
+        const w = np.width || 6;
         const by = f.y - BODY_H * 0.55;
         const bx0 = f.x + a.dir * HW * 0.6;
         const bx1 = bx0 + a.dir * a.len;
         if (rectHitsBody(Math.min(bx0, bx1), by - w, Math.max(bx0, bx1), by + w, foe)) {
-          hit(state, f.side, foe, st.attack, p.kb || 120, p.angle ?? 15, a.dir, "beam");
+          hit(state, f.side, foe, st.attack, np.kb || 120, np.angle ?? 15, a.dir, "beam");
+        }
+      } else if (a.kind === "whip") {
+        // ムチ：体の前から range まで、細い帯。先のほう（tip の割合より先）に当たると強く飛ぶ
+        const by = f.y - BODY_H * (np.yAt ?? 0.45);
+        const w = np.width || 12;
+        const bx0 = f.x + a.dir * HW;
+        const bx1 = bx0 + a.dir * st.attackRange;
+        if (rectHitsBody(Math.min(bx0, bx1), by - w, Math.max(bx0, bx1), by + w, foe)) {
+          const along = (foe.x - f.x) * a.dir - HW;
+          const tip = along >= st.attackRange * (np.tip ?? 0.65);
+          hit(state, f.side, foe, st.attack, tip ? np.tipKb || 280 : np.kb || 120, tip ? np.tipAngle ?? 30 : np.angle ?? 15, a.dir, tip ? "whipTip" : "whip");
+        }
+      } else if (a.kind === "spin") {
+        // 回転：体のまわりの円。後ろの相手は後ろへ飛ばす
+        const cx = f.x;
+        const cy = f.y - BODY_H / 2;
+        if (circleHitsBody(cx, cy, HW + st.attackRange, foe)) {
+          const d = Math.abs(foe.x - f.x) < 1 ? a.dir : sign(foe.x - f.x);
+          hit(state, f.side, foe, st.attack, pick(np.kb, i, 150), pick(np.angle, i, 35), d, "spin", np.inv ?? 0.12);
+        }
+      } else if (a.kind === "flash") {
+        // 閃光：前に広がる扇。根元は狭く、先へ行くほど上下に広い
+        const along = (foe.x - f.x) * a.dir;
+        const cy = f.y - BODY_H * 0.55;
+        const half = 14 + Math.max(0, along) * Math.tan((np.cone || 30) * DEG);
+        const fy0 = foe.y - BODY_H;
+        if (along > -HW && along <= HW * 2 + a.len && foe.y > cy - half && fy0 < cy + half) {
+          hit(state, f.side, foe, st.attack, np.kb || 160, np.angle ?? 25, a.dir, "flash");
         }
       } else if (a.kind === "ring" || a.kind === "heal") {
         const p = ch.skill.params;
@@ -665,6 +981,33 @@
         }
       }
     }
+
+    if (a.normal && foe && !a.struck && (a.kind === "hop" || a.kind === "lunge" || a.kind === "tongue")) {
+      const np = ch.normal.params || {};
+      let touch = false;
+      if (a.kind === "hop") {
+        touch = a.t > 0.04 && bodiesTouch(f, foe, np.pad ?? 6);
+      } else if (a.kind === "lunge") {
+        touch = a.t <= a.go + 0.04 && inMeleeReach(f, foe, st.attackRange, a.dir);
+      } else {
+        // 舌の先：のびる間に先が届いた所。のびきったら少しだけ止まる
+        const out = np.out || 0.14;
+        if (a.t <= out + 0.04) {
+          const ext = Math.min(1, a.t / out) * st.attackRange;
+          const tx = f.x + a.dir * (HW + ext);
+          const ty = f.y - BODY_H * 0.5;
+          touch = circleHitsBody(tx, ty, np.radius || 10, foe) || (inMeleeReach(f, foe, Math.max(0, ext - 6), a.dir) && Math.abs(foe.y - f.y) < 20);
+        }
+      }
+      if (touch) {
+        a.struck = true;
+        // 舌は相手を手前へ引き寄せる（飛ばす向きを自分のほうにする）
+        const d = a.kind === "tongue" ? -a.dir : a.dir;
+        hit(state, f.side, foe, st.attack, np.kb || 200, np.angle ?? 35, d, a.kind);
+      }
+    }
+    if (a.kind === "hop" && a.t > 0.08 && f.grounded) a.t = a.dur; // 着地したら終わる
+    if (a.kind === "lunge" && a.t >= a.go && a.t - dt < a.go) f.vx *= 0.3; // 踏みこみの勢いを止める
 
     if (a.kind === "dash") {
       const p = ch.skill.params;
@@ -749,7 +1092,7 @@
 
   // ---- 弾 ---------------------------------------------------------------
   // dir: 左右の向き。tilt: 水平から上下へ傾ける角度（ラジアン。正で下向き）
-  function addProjectile(state, f, kind, dir, tilt, o) {
+  function addProjectile(state, f, kind, dir, tilt, o, extra) {
     const vx = Math.cos(tilt) * dir * o.speed;
     const vy = Math.sin(tilt) * o.speed;
     state.projectiles.push({
@@ -767,6 +1110,7 @@
       radius: o.radius,
       kb: o.kb,
       angle: o.angle,
+      ...extra,
     });
   }
 
@@ -811,17 +1155,182 @@
         }
         continue;
       }
-      pr.x += pr.vx * dt;
-      pr.y += pr.vy * dt;
-      pr.travel += len(pr.vx, pr.vy) * dt;
-      if (pr.travel >= pr.maxDist || hitsRoom(pr.x, pr.y)) continue;
-      if (foe && circleHitsBody(pr.x, pr.y, pr.radius, foe)) {
-        // 無敵中や消えている相手には当たらず、すり抜けて飛びつづける
-        if (hit(state, pr.side, foe, pr.dmg, pr.kb, pr.angle, sign(pr.vx), pr.kind)) continue;
+      if (!moveProjectile(state, pr, foe, dt, keep)) continue;
+      // ふれたら当たる。無敵中や消えている相手には当たらず、すり抜けて飛びつづける
+      if (foe && touches(pr, foe)) {
+        const d = pr.kind === "orbit" || pr.kind === "drop" ? (Math.abs(foe.x - pr.x) < 2 ? pr.dir || 1 : sign(foe.x - pr.x)) : pr.kind === "boomer" ? pr.dir * (boomerLeg(pr) ? -1 : 1) : sign(pr.vx || pr.dir || 1);
+        const r = hit(state, pr.side, foe, pr.dmg, pr.kb, pr.angle, d, pr.kind, pr.inv);
+        if (r && pr.kind === "boomer") {
+          // ブーメランは行きと帰りで 1 回ずつ。当たっても飛びつづける
+          pr.legs[boomerLeg(pr)] = true;
+        } else if (r) {
+          if (pr.kind === "float") state.events.push({ type: "pop", side: pr.side, id: pr.cid, x: pr.x, y: pr.y, radius: pr.pop });
+          continue;
+        }
       }
       keep.push(pr);
     }
     state.projectiles = keep;
+  }
+
+  const boomerLeg = (pr) => (pr.t / pr.T < 0.5 ? 0 : 1);
+
+  function touches(pr, foe) {
+    if (foe.down || foe.hidden) return false;
+    if (pr.kind === "boomer" && pr.legs[boomerLeg(pr)]) return false;
+    if (pr.kind === "drop" && pr.t < pr.delay) return false; // 落ちはじめる前は当たらない
+    if (pr.kind === "quake") return rectHitsBody(pr.x - 12, pr.y - pr.radius, pr.x + 12, pr.y + 2, foe);
+    return circleHitsBody(pr.x, pr.y, pr.radius, foe);
+  }
+
+  // 弾を 1 ティック動かす。消えるなら false。新しく生まれた弾は keep へ入れる
+  function moveProjectile(state, pr, foe, dt, keep) {
+    switch (pr.kind) {
+      case "wave": {
+        // 横はまっすぐ、縦は進んだ距離に合わせて揺れる
+        pr.x += pr.vx * dt;
+        pr.travel += Math.abs(pr.vx) * dt;
+        const u = pr.travel / pr.wl;
+        const k = pr.zig ? 2 * Math.abs(2 * (u + 0.25 - Math.floor(u + 0.75))) - 1 : Math.sin(u * Math.PI * 2);
+        pr.y = pr.y0 - pr.amp * k; // 上へ揺れはじめる
+        // 床すれすれまで下がっても消えない（消えるのは左右の壁だけ）
+        return pr.travel < pr.maxDist && pr.x > ROOM.left && pr.x < ROOM.right;
+      }
+      case "homing": {
+        // 向きを、相手の体の中ほどへ毎秒 turn ラジアンまで曲げる（見えない相手は追わない）
+        if (foe && !foe.hidden && !foe.down) {
+          const want = Math.atan2(foe.y - BODY_H / 2 - pr.y, foe.x - pr.x);
+          const cur = Math.atan2(pr.vy, pr.vx);
+          let diff = want - cur;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          const turn = Math.max(-pr.turn * dt, Math.min(pr.turn * dt, diff));
+          const sp = len(pr.vx, pr.vy);
+          pr.vx = Math.cos(cur + turn) * sp;
+          pr.vy = Math.sin(cur + turn) * sp;
+        }
+        break;
+      }
+      case "float": {
+        // だんだん遅くなり、ゆっくり浮かぶ。life 秒で割れて、まわり（pop）に当たる
+        pr.t += dt;
+        pr.vx *= Math.exp(-pr.drag * dt);
+        pr.vy = -pr.rise;
+        pr.x += pr.vx * dt;
+        pr.y += pr.vy * dt;
+        if (pr.t >= pr.life || hitsRoom(pr.x, pr.y)) {
+          state.events.push({ type: "pop", side: pr.side, id: pr.cid, x: pr.x, y: pr.y, radius: pr.pop });
+          if (foe && !foe.down && circleHitsBody(pr.x, pr.y, pr.pop, foe)) {
+            hit(state, pr.side, foe, pr.dmg, pr.kb, pr.angle, Math.abs(foe.x - pr.x) < 2 ? sign(pr.vx) : sign(foe.x - pr.x), "float");
+          }
+          return false;
+        }
+        return true;
+      }
+      case "cloud": {
+        // 前へ流れて stopAt で止まり、life 秒たったら消える
+        pr.t += dt;
+        const moved = Math.abs(pr.x - pr.x0);
+        if (moved < pr.stopAt) pr.x += pr.vx * dt * Math.max(0.15, 1 - moved / pr.stopAt);
+        pr.y += Math.sin(pr.t * 5) * 6 * dt; // ふわふわ
+        pr.x = clampX(pr.x);
+        return pr.t < pr.life;
+      }
+      case "bounce": {
+        const py = pr.y;
+        pr.vy += LOB_GRAVITY * dt;
+        pr.x += pr.vx * dt;
+        pr.y += pr.vy * dt;
+        pr.travel += Math.abs(pr.vx) * dt;
+        // 床・足場に落ちてきたら、決まった強さで跳ね返る
+        if (pr.vy > 0) {
+          let floorY = null;
+          if (pr.y >= ROOM.bottom) floorY = ROOM.bottom;
+          else for (const s of STAGE.plats) if (py <= s.y && pr.y >= s.y && pr.x >= s.x0 && pr.x <= s.x1) floorY = s.y;
+          if (floorY !== null) {
+            pr.y = floorY - 0.5;
+            pr.vy = -pr.bv;
+            pr.bounces++;
+            state.events.push({ type: "land", side: pr.side, x: pr.x, y: floorY, small: true });
+            if (pr.bounces > pr.maxBounces) return false;
+          }
+        }
+        return pr.travel < pr.maxDist && pr.x > ROOM.left && pr.x < ROOM.right && pr.y > ROOM.top;
+      }
+      case "boomer": {
+        // 発射点から前へ R まで行って戻る。arc があれば、行きで上・帰りで下へふくらむ
+        pr.t += dt;
+        const u = Math.min(1, pr.t / pr.T);
+        pr.x = Math.max(ROOM.left + 4, Math.min(ROOM.right - 4, pr.x0 + pr.dir * pr.maxDist * Math.sin(Math.PI * u)));
+        pr.y = pr.y0 - pr.arc * Math.sin(Math.PI * 2 * u);
+        return u < 1;
+      }
+      case "split": {
+        pr.x += pr.vx * dt;
+        pr.y += pr.vy * dt;
+        pr.travel += len(pr.vx, pr.vy) * dt;
+        if (hitsRoom(pr.x, pr.y)) return false;
+        if (pr.travel >= pr.splitAt) {
+          // 3 本に分かれる（色の順番 slot は描画が使う）
+          const sp = len(pr.vx, pr.vy);
+          const dir = sign(pr.vx);
+          for (let i = 0; i < 3; i++) {
+            const a = (i - 1) * pr.fan;
+            keep.push({
+              id: state.nextId++, side: pr.side, kind: "splitlet", cid: pr.cid, slot: i,
+              x: pr.x, y: pr.y, vx: Math.cos(a) * dir * sp, vy: Math.sin(a) * sp, travel: pr.travel, maxDist: pr.maxDist,
+              dmg: pr.dmg, radius: pr.radius, kb: pr.kb, angle: pr.angle,
+            });
+          }
+          state.events.push({ type: "split", side: pr.side, id: pr.cid, x: pr.x, y: pr.y });
+          return false;
+        }
+        return true;
+      }
+      case "orbit": {
+        // 出した本人のまわりを回りながら外へ広がる。本人が入れ替わったら消える
+        const owner = state.sides[pr.side].fighter;
+        if (!owner || owner.down || owner.id !== pr.cid || owner.mi !== pr.owner) return false;
+        pr.t += dt;
+        const u = Math.min(1, pr.t / pr.T);
+        const r = pr.r0 + (pr.r1 - pr.r0) * u;
+        const a = pr.a0 + pr.w * pr.t;
+        pr.x = owner.x + Math.cos(a) * r;
+        pr.y = owner.y - BODY_H / 2 + Math.sin(a) * r * 0.75;
+        pr.dir = sign(Math.cos(a));
+        return u < 1;
+      }
+      case "drop": {
+        // 少し待ってから落ちる。斜めのものは、着く所（tx）へ向かって横にも動く
+        pr.t += dt;
+        if (pr.t < pr.delay) return true;
+        const total = Math.max(1, pr.aimY - pr.top);
+        pr.y = Math.min(pr.gy, pr.y + pr.fallSpeed * dt);
+        pr.vy = pr.fallSpeed;
+        pr.x = clampX(pr.tx - pr.dir * pr.slant * (1 - (pr.y - pr.top) / total));
+        if (pr.y < pr.gy) return true;
+        // 地面に着いたら砕け、足元の小さな範囲（splash）に当たる
+        state.events.push({ type: "shatter", side: pr.side, id: pr.cid, x: pr.x, y: pr.gy });
+        if (foe && !foe.down && pr.splash > 0 && circleHitsBody(pr.x, pr.gy - 6, pr.splash, foe)) {
+          hit(state, pr.side, foe, pr.dmg, pr.kb, pr.angle, Math.abs(foe.x - pr.x) < 2 ? pr.dir : sign(foe.x - pr.x), "drop");
+        }
+        return false;
+      }
+      case "quake": {
+        // 地面を這う。足場の端（その先に同じ高さの地面がない）で消える
+        pr.x += pr.vx * dt;
+        pr.travel += Math.abs(pr.vx) * dt;
+        if (pr.travel >= pr.maxDist || pr.x <= ROOM.left || pr.x >= ROOM.right) return false;
+        return groundBelow(pr.x, pr.y - 1) === pr.y;
+      }
+      default:
+        break;
+    }
+    // まっすぐ（shot・spray・bullet・splitlet・star・homing）
+    pr.x += pr.vx * dt;
+    pr.y += pr.vy * dt;
+    pr.travel += len(pr.vx, pr.vy) * dt;
+    return pr.travel < pr.maxDist && !hitsRoom(pr.x, pr.y);
   }
 
   // ---- 地面に残る技（ツタ） ----------------------------------------------
@@ -841,6 +1350,15 @@
             foe.vx = 0;
           }
           if (r) z.done = true;
+        }
+      } else if (z.kind === "erupt" && !z.done && z.t >= z.delay && z.t <= z.delay + z.active) {
+        // 噴き出す柱：足元から上へ高さ h の帯。当たったら消えずに、見た目のため残る（当たりは 1 度だけ）
+        const foe = opponentOf(state, z.side);
+        if (foe && rectHitsBody(z.x - z.w / 2, z.y - z.h, z.x + z.w / 2, z.y + 4, foe)) {
+          const ch = P.findCharacter(z.cid);
+          const np = ch.normal.params || {};
+          const d = Math.abs(foe.x - z.x) < 2 ? z.dir : sign(foe.x - z.x);
+          if (hit(state, z.side, foe, ch.stats.attack, np.kb || 300, np.angle ?? 80, d, "erupt")) z.done = true;
         }
       } else if (z.kind === "trap" && z.t >= z.delay) {
         // 罠：動きだしたあと、相手の体が範囲に入ったらはじける（無敵中・消えている相手には反応しない）
@@ -864,7 +1382,8 @@
   // ---- 被弾 -------------------------------------------------------------
   // 当たったら true。無敵中・消えている・すでに倒れている相手には当たらない。
   // kb: ふっとびの基本の強さ（px/秒）。angle: 水平から上への角度（度）。dir: 飛ばす左右の向き
-  function hit(state, bySide, target, dmg, kb, angle, dir, kind) {
+  // inv: 当てたあとの相手の無敵時間（省略で INVULN）。連射・回転のように細かく当てる技だけが短くする
+  function hit(state, bySide, target, dmg, kb, angle, dir, kind, inv) {
     if (!target || target.down || target.hidden || target.invuln > 0) return false;
     const m = memberOf(state, target);
     if (m.hp <= 0) return false;
@@ -883,7 +1402,7 @@
     dmg = Math.round(dmg * mult * 100) / 100;
     const before = m.hp;
     m.hp = Math.max(0, m.hp - dmg);
-    target.invuln = INVULN;
+    target.invuln = inv ?? INVULN;
     target.hitT = 0.18;
     let power = 0;
     if (kb > 0) {
@@ -989,5 +1508,6 @@
     memberOf,
     groundBelow,
     knockScale,
+    normalProfile,
   };
 })();
