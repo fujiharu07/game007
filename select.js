@@ -1,10 +1,11 @@
 // ぷちはじき — キャラクター選択画面
-// 5 体から 3 体を選び、出撃順（1 番手 → 3 番手）を決める。決定するとバトル（battle.js）へ進む。
+// 35 体から 3 体を選び、出撃順（1 番手 → 3 番手）を決める。決定するとバトル（battle.js）へ進む。
+// 一覧は属性のタブ（全部・火・水・木・光・闇）で絞り込め、一覧の枠の中でスクロールする。
 // オンライン対戦中は、決定したチームを online.js へ渡し、相手の決定を待ってから始める。
 "use strict";
 
 (() => {
-  const { CHARACTERS, ELEMENTS, CRYSTAL_COUNT, findCharacter, drawCharacter } = window.PUCHI;
+  const { CHARACTERS, ELEMENTS, ELEMENT_ORDER, ADVANTAGE, ADVANTAGE_MULT, CRYSTAL_COUNT, findCharacter, drawCharacter } = window.PUCHI;
   const TEAM_SIZE = 3;
   // 決定したチームを次の画面（バトル）へ渡すための保存先
   const STORAGE_KEY = "puchi.team";
@@ -12,8 +13,8 @@
   // 能力値をバーで見せるときの上限（全キャラの最大値に少し余裕をもたせる）
   const STAT_VIEW = [
     { key: "moveSpeed", label: "移動速度", max: 180, unit: "" },
-    { key: "attack", label: "攻撃力", max: 50, unit: "" },
-    { key: "attackRange", label: "射程", max: 240, unit: "" },
+    { key: "attack", label: "攻撃力", max: 60, unit: "" },
+    { key: "attackRange", label: "射程", max: 260, unit: "" },
     // クールダウンは短いほど強いので、バーは逆向き（短いほど長いバー）にする
     { key: "skillCooldown", label: "スキル CT", max: 12, unit: "秒", invert: true },
   ];
@@ -22,6 +23,7 @@
   const state = {
     focus: CHARACTERS[0].id, // 詳細を表示しているキャラ
     team: [], // 選んだキャラの id。並び順がそのまま出撃順
+    filter: "all", // 一覧の絞り込み："all" か属性
   };
 
   // ---- DOM -------------------------------------------------------------
@@ -34,8 +36,28 @@
   const decideBtn = $("decide");
   const note = $("detail-note");
   const detailArt = document.querySelector(".detail-art");
+  const tabs = $("element-tabs");
+  const rosterCount = $("roster-count");
 
-  // ---- 一覧（5 体のカード）は最初に 1 回だけ作る ---------------------------
+  // ---- 属性のタブ（全部・火・水・木・光・闇） -----------------------------------
+  for (const key of ["all", ...ELEMENT_ORDER]) {
+    const tab = document.createElement("button");
+    tab.type = "button";
+    tab.className = "tab";
+    tab.dataset.filter = key;
+    tab.setAttribute("role", "tab");
+    const n = key === "all" ? CHARACTERS.length : CHARACTERS.filter((c) => c.element === key).length;
+    tab.textContent = key === "all" ? `全部 ${n}` : `${ELEMENTS[key].label} ${n}`;
+    if (key !== "all") tab.style.setProperty("--elem-color", ELEMENTS[key].color);
+    tab.addEventListener("click", () => {
+      state.filter = key;
+      render();
+      roster.scrollTop = 0;
+    });
+    tabs.appendChild(tab);
+  }
+
+  // ---- 一覧（全キャラのカード）は最初に 1 回だけ作る ---------------------------
   for (const ch of CHARACTERS) {
     const card = document.createElement("button");
     card.type = "button";
@@ -187,8 +209,17 @@
   }
 
   function renderRoster() {
+    for (const tab of tabs.children) {
+      const on = tab.dataset.filter === state.filter;
+      tab.classList.toggle("active", on);
+      tab.setAttribute("aria-selected", on ? "true" : "false");
+    }
+    let shown = 0;
     for (const card of roster.children) {
       const id = card.dataset.id;
+      const visible = state.filter === "all" || findCharacter(id).element === state.filter;
+      card.hidden = !visible;
+      if (visible) shown++;
       const order = state.team.indexOf(id);
       const badge = card.querySelector(".order-badge");
       badge.hidden = order < 0;
@@ -202,6 +233,17 @@
         `${ch.name}（${ELEMENTS[ch.element].label}）${order >= 0 ? `・${order + 1}番手` : ""}`
       );
     }
+    rosterCount.textContent = state.filter === "all" ? `${shown} 体` : `${ELEMENTS[state.filter].label}属性 ${shown} 体`;
+  }
+
+  // 得意な属性（こちらの攻撃が ×1.2）と、苦手な属性（相手の攻撃が ×1.2）を、属性の札で見せる
+  function renderAffinity(ch) {
+    const strong = ADVANTAGE[ch.element] || [];
+    const weak = ELEMENT_ORDER.filter((e) => (ADVANTAGE[e] || []).includes(ch.element));
+    const badges = (list) => list.map((e) => `<span class="element-badge small" style="--elem-color:${ELEMENTS[e].color}">${ELEMENTS[e].label}</span>`).join("");
+    $("detail-affinity").innerHTML = `
+      <dt>とくい</dt><dd>${badges(strong)}<span class="aff-note">への攻撃が ×${ADVANTAGE_MULT}</span></dd>
+      <dt>にがて</dt><dd>${badges(weak)}<span class="aff-note">からの攻撃が ×${ADVANTAGE_MULT}</span></dd>`;
   }
 
   function renderDetail() {
@@ -219,6 +261,7 @@
     $("detail-normal-desc").textContent = ch.normal.desc;
     $("detail-skill-name").textContent = ch.skill.name;
     $("detail-skill-desc").textContent = ch.skill.desc;
+    renderAffinity(ch);
 
     const crystals = $("detail-crystals");
     crystals.textContent = "";
