@@ -13,9 +13,10 @@ window.PUCHI.define([
     look: { body: "round", back: ["rays"], front: ["starTop", "cheekStar"] },
     normal: {
       name: "きらめきビーム",
-      desc: "細い光線を短く撃つ。出が早く、すばやく何度も撃てる。",
+      desc: "細い光線を一瞬で撃つ。出が早く、すばやく何度も撃てる。",
       type: "beam",
-      params: { width: 6, kb: 120, angle: 15 },
+      fx: "sparkBeam",
+      params: { startup: 0.03, width: 6, kb: 120, angle: 15 },
     },
     skill: {
       name: "プリズムスター",
@@ -23,7 +24,7 @@ window.PUCHI.define([
       type: "spread",
       params: { count: 3, spread: 0.42, speed: 430, range: 330, radius: 12, kb: 330, angle: 35 },
     },
-    stats: { moveSpeed: 160, attack: 21, attackRange: 140, attackInterval: 0.55, skillPower: 108, skillCooldown: 8 },
+    stats: { moveSpeed: 160, attack: 25, attackRange: 140, attackInterval: 0.55, skillPower: 108, skillCooldown: 8 },
   },
   {
     id: "denkyun",
@@ -34,10 +35,11 @@ window.PUCHI.define([
     catchphrase: "ひらめくとまぶしく光る、ものしり電球",
     look: { body: "pear", feet: "flat", front: ["filament", "bulbBase"], eyes: "round", mouth: "open", faceY: -0.15 },
     normal: {
-      name: "フラッシュビーム",
-      desc: "太い光線を撃つ。少し遅いが当てやすい。",
-      type: "beam",
-      params: { width: 10, kb: 150, angle: 20 },
+      name: "まぶしライト",
+      desc: "電球を光らせ、前に広がる光を浴びせる。遠いほど上下に広く当たる。",
+      type: "flash",
+      fx: "bulbFlash",
+      params: { startup: 0.1, cone: 28, kb: 170, angle: 25 },
     },
     skill: {
       name: "ピカッとフラッシュ",
@@ -45,7 +47,7 @@ window.PUCHI.define([
       type: "ring",
       params: { radius: 125, knockback: 540, angle: 60 },
     },
-    stats: { moveSpeed: 130, attack: 29, attackRange: 160, attackInterval: 0.8, skillPower: 115, skillCooldown: 9 },
+    stats: { moveSpeed: 130, attack: 36, attackRange: 150, attackInterval: 0.85, skillPower: 115, skillCooldown: 9 },
   },
   {
     id: "hotarun",
@@ -57,9 +59,10 @@ window.PUCHI.define([
     look: { body: "bean", back: ["bugWings", "glowTail"], front: [{ k: "antennae", ball: "#f6ff9a" }], eyes: "big", mouth: "smile", feet: "legs" },
     normal: {
       name: "ほたるび",
-      desc: "光の玉を飛ばす。",
-      type: "shot",
-      params: { speed: 340, radius: 10, kb: 150, angle: 25 },
+      desc: "ゆっくり曲がりながら相手を追う、光の虫を飛ばす。",
+      type: "homing",
+      fx: "firefly",
+      params: { speed: 200, turn: 2.6, radius: 9, kb: 140, angle: 30 },
     },
     skill: {
       name: "ひかりのたね",
@@ -67,7 +70,7 @@ window.PUCHI.define([
       type: "trap",
       params: { dist: 80, radius: 44, delay: 0.45, life: 6, kb: 460, angle: 70, max: 2 },
     },
-    stats: { moveSpeed: 155, attack: 24, attackRange: 200, attackInterval: 0.7, skillPower: 97, skillCooldown: 6 },
+    stats: { moveSpeed: 155, attack: 21, attackRange: 240, attackInterval: 0.8, skillPower: 97, skillCooldown: 6 },
   },
   {
     id: "hinatan",
@@ -79,9 +82,10 @@ window.PUCHI.define([
     look: { body: "round", back: [{ k: "sunRays", color: "#ffb02e" }], eyes: "happy", mouth: "open" },
     normal: {
       name: "ひなたボール",
-      desc: "あたたかい光の玉を山なりに投げる。",
-      type: "lob",
-      params: { splash: 38, kb: 260, angle: 55, time: 0.55 },
+      desc: "お日さまの玉を投げる。床ではずみながら転がっていく。",
+      type: "bounce",
+      fx: "sunBall",
+      params: { speed: 300, toss: 0.5, bounceV: 360, bounces: 3, radius: 12, kb: 220, angle: 50 },
     },
     skill: {
       name: "ひなたぼっこ",
@@ -89,7 +93,7 @@ window.PUCHI.define([
       type: "heal",
       params: { amount: 90, radius: 110, kb: 420, angle: 55 },
     },
-    stats: { moveSpeed: 130, attack: 48, attackRange: 190, attackInterval: 0.9, skillPower: 69, skillCooldown: 11 },
+    stats: { moveSpeed: 130, attack: 24, attackRange: 260, attackInterval: 0.9, skillPower: 69, skillCooldown: 11 },
   },
   {
     id: "haroppi",
@@ -100,10 +104,11 @@ window.PUCHI.define([
     catchphrase: "光の輪をのせた、おせっかいな見習い天使",
     look: { body: "egg", back: [{ k: "featherWings", color: "#ffffff" }], front: ["haloRing"], eyes: "round", mouth: "smile", cheekColor: "rgba(255, 150, 170, 0.45)" },
     normal: {
-      name: "はねビンタ",
-      desc: "羽ではたく。少し遠くまで届く。",
-      type: "melee",
-      params: { kb: 220, angle: 40 },
+      name: "てんしのわっか",
+      desc: "頭の光の輪を投げる。上へ弧を描いて戻ってきて、行きと帰りで当たる。",
+      type: "boomer",
+      fx: "haloRing",
+      params: { time: 0.8, arc: 30, radius: 12, kb: 160, angle: 35 },
     },
     skill: {
       name: "ひかりのヴェール",
@@ -111,7 +116,7 @@ window.PUCHI.define([
       type: "barrier",
       params: { time: 2.0, radius: 105, kb: 560, angle: 55 },
     },
-    stats: { moveSpeed: 150, attack: 23, attackRange: 58, attackInterval: 0.6, skillPower: 71, skillCooldown: 9 },
+    stats: { moveSpeed: 150, attack: 19, attackRange: 170, attackInterval: 0.85, skillPower: 71, skillCooldown: 9 },
   },
   {
     id: "inazumaru",
@@ -122,10 +127,11 @@ window.PUCHI.define([
     catchphrase: "ごろごろ鳴りながら飛び回る、いたずら雷雲",
     look: { body: "cloud", bw: 1.15, bh: 1.08, feet: "none", front: [{ k: "bolt", dx: 0.6, size: 0.9 }], eyes: "angry", mouth: "grin" },
     normal: {
-      name: "ビリビリれんだ",
-      desc: "電気をまとって 3 回つづけて叩く。3 発目で飛ばす。",
-      type: "multi",
-      params: { hits: 3, gap: 0.31, kb: [50, 50, 230], angle: [10, 10, 35] },
+      name: "ジグザグいなずま",
+      desc: "ジグザグに折れながら速く走る稲妻を撃つ。",
+      type: "wave",
+      fx: "lightning",
+      params: { speed: 480, amp: 18, wavelength: 60, shape: "zigzag", radius: 9, kb: 160, angle: 25 },
     },
     skill: {
       name: "いなずまダッシュ",
@@ -133,7 +139,7 @@ window.PUCHI.define([
       type: "dash",
       params: { speed: 820, time: 0.26, knockback: 540, angle: 30 },
     },
-    stats: { moveSpeed: 150, attack: 22, attackRange: 56, attackInterval: 0.85, skillPower: 125, skillCooldown: 7 },
+    stats: { moveSpeed: 150, attack: 27, attackRange: 220, attackInterval: 0.75, skillPower: 125, skillCooldown: 7 },
   },
   {
     id: "prismo",
@@ -145,9 +151,10 @@ window.PUCHI.define([
     look: { body: "star", back: [{ k: "sparkles", n: 4, color: "#fff6c2" }], front: [{ k: "gem", y: -0.4, color: "#7ad8ff" }], eyes: "big", mouth: "o", eyeSize: 0.85 },
     normal: {
       name: "プリズムショット",
-      desc: "細くて速い光の弾を撃つ。とても遠くまで届く。",
-      type: "shot",
-      params: { speed: 560, radius: 7, kb: 130, angle: 15 },
+      desc: "速い光の弾が、途中で 3 色に分かれて上下に広がる。",
+      type: "split",
+      fx: "prism",
+      params: { speed: 560, radius: 7, splitAt: 90, fan: 0.22, kb: 130, angle: 15 },
     },
     skill: {
       name: "きらめきアッパー",
@@ -155,6 +162,6 @@ window.PUCHI.define([
       type: "rise",
       params: { lift: 620, reach: 40, height: 70, kb: 600, angle: 85, time: 0.4, active: 0.3 },
     },
-    stats: { moveSpeed: 160, attack: 22, attackRange: 240, attackInterval: 0.55, skillPower: 128, skillCooldown: 7 },
+    stats: { moveSpeed: 160, attack: 24, attackRange: 250, attackInterval: 0.6, skillPower: 128, skillCooldown: 7 },
   },
 ]);

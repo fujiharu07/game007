@@ -13,9 +13,10 @@ window.PUCHI.define([
     look: { body: "round", back: ["flames"], front: ["foreheadFlame"], mouth: "open" },
     normal: {
       name: "ひのこパンチ",
-      desc: "目の前の相手を、炎をまとった拳でなぐる。近い距離の連打が得意。",
+      desc: "炎の拳をすばやく突き出す。出が早く、目の前の相手に連打できる。",
       type: "melee",
-      params: { kb: 230, angle: 35 },
+      fx: "flameFist",
+      params: { startup: 0.05, recover: 0.13, kb: 230, angle: 35 },
     },
     skill: {
       name: "バーニングダッシュ",
@@ -23,7 +24,7 @@ window.PUCHI.define([
       type: "dash",
       params: { speed: 640, time: 0.34, knockback: 560, angle: 32 },
     },
-    stats: { moveSpeed: 155, attack: 29, attackRange: 46, attackInterval: 0.55, skillPower: 89, skillCooldown: 7 },
+    stats: { moveSpeed: 155, attack: 33, attackRange: 46, attackInterval: 0.55, skillPower: 89, skillCooldown: 7 },
   },
   {
     id: "tomoshibin",
@@ -34,10 +35,11 @@ window.PUCHI.define([
     catchphrase: "ゆらゆら灯る、のんびり屋のろうそく番",
     look: { body: "capsule", front: ["wick"], eyes: "sleepy", mouth: "o" },
     normal: {
-      name: "ともしびだま",
-      desc: "ゆっくり進む大きめの火の玉を飛ばす。",
-      type: "shot",
-      params: { speed: 300, radius: 12, kb: 170, angle: 25 },
+      name: "ゆらゆらび",
+      desc: "上下にゆらゆら揺れながら、ゆっくり進む火の玉を飛ばす。",
+      type: "wave",
+      fx: "candleFlame",
+      params: { speed: 230, amp: 20, wavelength: 120, shape: "sine", radius: 11, kb: 160, angle: 30 },
     },
     skill: {
       name: "とろけろうトラップ",
@@ -45,7 +47,7 @@ window.PUCHI.define([
       type: "trap",
       params: { dist: 60, radius: 42, delay: 0.5, life: 6, kb: 480, angle: 70, max: 2 },
     },
-    stats: { moveSpeed: 130, attack: 27, attackRange: 200, attackInterval: 0.8, skillPower: 98, skillCooldown: 6 },
+    stats: { moveSpeed: 130, attack: 26, attackRange: 230, attackInterval: 0.8, skillPower: 98, skillCooldown: 6 },
   },
   {
     id: "yamadon",
@@ -57,9 +59,10 @@ window.PUCHI.define([
     look: { body: "tri", front: ["crater"], eyes: "angry", mouth: "flat", feet: "big" },
     normal: {
       name: "ようがんボム",
-      desc: "どろどろの溶岩を山なりに投げる。落ちた所で広くはじける。",
+      desc: "どろどろの溶岩を高く放り上げる。落ちた所で広くはじける。",
       type: "lob",
-      params: { splash: 40, kb: 320, angle: 60, time: 0.6 },
+      fx: "magma",
+      params: { splash: 44, kb: 330, angle: 62, time: 0.75 },
     },
     skill: {
       name: "だいふんか",
@@ -67,7 +70,7 @@ window.PUCHI.define([
       type: "ring",
       params: { radius: 135, knockback: 600, angle: 75 },
     },
-    stats: { moveSpeed: 110, attack: 54, attackRange: 180, attackInterval: 1.0, skillPower: 124, skillCooldown: 10 },
+    stats: { moveSpeed: 110, attack: 43, attackRange: 180, attackInterval: 1.0, skillPower: 124, skillCooldown: 10 },
   },
   {
     id: "hibachiko",
@@ -78,10 +81,11 @@ window.PUCHI.define([
     catchphrase: "おなかで炭を燃やす、世話好きな火ばち",
     look: { body: "box", front: ["grill"], eyes: "dot", mouth: "w" },
     normal: {
-      name: "あみやき三れんだ",
-      desc: "熱い網で 3 回つづけて叩く。3 発目で大きく飛ばす。",
-      type: "multi",
-      params: { hits: 3, gap: 0.31, kb: [60, 60, 240], angle: [10, 10, 45] },
+      name: "あみやきドスン",
+      desc: "熱い網を地面にたたきつけ、地面を這う熱波を走らせる。",
+      type: "quake",
+      fx: "grillSlam",
+      params: { startup: 0.14, slam: 44, speed: 400, waveH: 24, kb: 210, angle: 65 },
     },
     skill: {
       name: "あつあつガード",
@@ -89,7 +93,7 @@ window.PUCHI.define([
       type: "barrier",
       params: { time: 2.2, radius: 95, kb: 520, angle: 50 },
     },
-    stats: { moveSpeed: 140, attack: 20, attackRange: 48, attackInterval: 0.85, skillPower: 98, skillCooldown: 9 },
+    stats: { moveSpeed: 140, attack: 52, attackRange: 200, attackInterval: 0.9, skillPower: 98, skillCooldown: 9 },
   },
   {
     id: "piyohono",
@@ -100,10 +104,11 @@ window.PUCHI.define([
     catchphrase: "とさかの火をゆらす、負けずぎらいのひよこ",
     look: { body: "round", bw: 0.88, bh: 0.92, back: ["wingsSmall"], front: ["crest"], over: ["beak"], eyes: "big", mouth: "none", feet: "legs" },
     normal: {
-      name: "ひばしり",
-      desc: "くちばしから熱い光線を短く吐く。出が早い。",
-      type: "beam",
-      params: { width: 7, kb: 130, angle: 20 },
+      name: "ひのこブレス",
+      desc: "くちばしから火の粉を扇に吐く。近い距離の広い範囲に当たる。",
+      type: "spray",
+      fx: "flameBreath",
+      params: { count: 5, spread: 0.32, speed: 340, radius: 8, kb: 140, angle: 25 },
     },
     skill: {
       name: "ひのとりアッパー",
@@ -111,7 +116,7 @@ window.PUCHI.define([
       type: "rise",
       params: { lift: 640, reach: 40, height: 70, kb: 620, angle: 82, time: 0.45, active: 0.3 },
     },
-    stats: { moveSpeed: 165, attack: 20, attackRange: 120, attackInterval: 0.5, skillPower: 129, skillCooldown: 7 },
+    stats: { moveSpeed: 165, attack: 23, attackRange: 110, attackInterval: 0.5, skillPower: 129, skillCooldown: 7 },
   },
   {
     id: "matchbou",
@@ -123,9 +128,10 @@ window.PUCHI.define([
     look: { body: "capsule", bw: 0.82, front: ["matchHead", { k: "wick", dy: -0.3, size: 0.7 }], eyes: "angry", mouth: "fang", faceY: 0 },
     normal: {
       name: "マッチスイング",
-      desc: "燃える頭を振り回して叩く。少し遠くまで届く重い一撃。",
-      type: "melee",
-      params: { kb: 280, angle: 40 },
+      desc: "燃える頭を、頭の上から前へ振り下ろす。上にいる相手も巻きこむ。",
+      type: "swing",
+      fx: "matchSword",
+      params: { startup: 0.12, recover: 0.22, height: 55, back: 0.6, kb: 280, angle: 40 },
     },
     skill: {
       name: "ひばなシャワー",
@@ -133,7 +139,7 @@ window.PUCHI.define([
       type: "spread",
       params: { count: 5, spread: 0.6, speed: 470, range: 260, radius: 9, kb: 360, angle: 40 },
     },
-    stats: { moveSpeed: 145, attack: 32, attackRange: 62, attackInterval: 0.75, skillPower: 77, skillCooldown: 8 },
+    stats: { moveSpeed: 145, attack: 42, attackRange: 62, attackInterval: 0.75, skillPower: 77, skillCooldown: 8 },
   },
   {
     id: "tougaran",
@@ -144,10 +150,11 @@ window.PUCHI.define([
     catchphrase: "からさで元気になる、ぴりぴり早撃ち",
     look: { body: "bean", front: ["stem"], eyes: "angry", mouth: "grin" },
     normal: {
-      name: "ピリカラだん",
-      desc: "小さくて速い、からい弾を撃つ。",
-      type: "shot",
-      params: { speed: 520, radius: 7, kb: 140, angle: 15 },
+      name: "ピリカラれんしゃ",
+      desc: "からい種を 3 発つづけて撃つ。1 発は軽いが、全部当たると痛い。3 発目で飛ばす。",
+      type: "rapid",
+      fx: "chiliSeed",
+      params: { count: 3, gap: 0.1, speed: 560, radius: 6, kb: [40, 40, 150], angle: 15, inv: 0.08, jitter: 0.05 },
     },
     skill: {
       name: "げきからチャージ",
@@ -155,6 +162,6 @@ window.PUCHI.define([
       type: "heal",
       params: { amount: 80, radius: 85, kb: 420, angle: 50 },
     },
-    stats: { moveSpeed: 150, attack: 21, attackRange: 210, attackInterval: 0.6, skillPower: 57, skillCooldown: 11 },
+    stats: { moveSpeed: 150, attack: 8.8, attackRange: 210, attackInterval: 0.75, skillPower: 57, skillCooldown: 11 },
   },
 ]);

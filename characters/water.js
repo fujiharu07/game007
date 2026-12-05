@@ -13,8 +13,9 @@ window.PUCHI.define([
     look: { body: "drop", front: ["fins", "bubble"] },
     normal: {
       name: "あわしずくショット",
-      desc: "水のたまを 1 発飛ばす。遠くの相手にも届く。",
+      desc: "しずく形の水のたまを 1 発、まっすぐ飛ばす。遠くの相手にも届く。",
       type: "shot",
+      fx: "waterDrop",
       params: { speed: 380, radius: 9, kb: 150, angle: 20 },
     },
     skill: {
@@ -35,9 +36,10 @@ window.PUCHI.define([
     look: { body: "bell", feet: "tentacles", front: ["jellyDots"], eyes: "dot", mouth: "o" },
     normal: {
       name: "しびれしょくしゅ",
-      desc: "足で 3 回つづけてはたく。3 発目で飛ばす。",
-      type: "multi",
-      params: { hits: 3, gap: 0.31, kb: [50, 50, 200], angle: [5, 5, 30] },
+      desc: "長い触手をムチのようにしならせる。先端で当てると、しびれて大きく飛ぶ。",
+      type: "whip",
+      fx: "tentacle",
+      params: { startup: 0.1, recover: 0.24, width: 12, tip: 0.6, kb: 100, angle: 15, tipKb: 300, tipAngle: 30 },
     },
     skill: {
       name: "しびれネット",
@@ -45,7 +47,7 @@ window.PUCHI.define([
       type: "vine",
       params: { length: 160, width: 90, delay: 0.25, life: 1.0, rootTime: 1.4 },
     },
-    stats: { moveSpeed: 125, attack: 23, attackRange: 60, attackInterval: 0.9, skillPower: 108, skillCooldown: 9 },
+    stats: { moveSpeed: 125, attack: 59, attackRange: 110, attackInterval: 0.85, skillPower: 108, skillCooldown: 9 },
   },
   {
     id: "tsuraran",
@@ -56,10 +58,11 @@ window.PUCHI.define([
     catchphrase: "冷たい顔して実はさみしがりの、つららの子",
     look: { body: "diamond", front: ["facets", "iceSpikes"], eyes: "round", mouth: "flat", cheekColor: "rgba(120, 180, 255, 0.35)" },
     normal: {
-      name: "つららレーザー",
-      desc: "冷たい光線をまっすぐ撃つ。遠くまで一瞬で届く。",
-      type: "beam",
-      params: { width: 5, kb: 110, angle: 12 },
+      name: "つららおとし",
+      desc: "相手の真上につららを生やし、まっすぐ落とす。上下に離れた相手にも届く。",
+      type: "drop",
+      fx: "icicle",
+      params: { delay: 0.2, height: 220, fallSpeed: 1000, radius: 11, splash: 24, kb: 180, angle: 20 },
     },
     skill: {
       name: "こおりのつぶて",
@@ -67,7 +70,7 @@ window.PUCHI.define([
       type: "spread",
       params: { count: 4, spread: 0.5, speed: 400, range: 300, radius: 10, kb: 300, angle: 30 },
     },
-    stats: { moveSpeed: 145, attack: 25, attackRange: 170, attackInterval: 0.7, skillPower: 110, skillCooldown: 8 },
+    stats: { moveSpeed: 145, attack: 34, attackRange: 200, attackInterval: 0.85, skillPower: 110, skillCooldown: 8 },
   },
   {
     id: "awamai",
@@ -86,9 +89,10 @@ window.PUCHI.define([
     },
     normal: {
       name: "あわふうせん",
-      desc: "大きなあわを山なりにふわっと投げる。はじけた所の広い範囲に当たる。",
-      type: "lob",
-      params: { splash: 45, kb: 220, angle: 60, time: 0.7 },
+      desc: "大きなあわをふわっと浮かべる。ゆっくり進んで止まり、割れた所のまわりに当たる。",
+      type: "float",
+      fx: "bubble",
+      params: { speed: 280, drag: 2.0, rise: 30, life: 1.1, radius: 18, pop: 46, kb: 220, angle: 60 },
     },
     skill: {
       name: "ぬめりトラップ",
@@ -96,7 +100,7 @@ window.PUCHI.define([
       type: "trap",
       params: { dist: 40, radius: 48, delay: 0.4, life: 7, kb: 380, angle: 65, max: 2 },
     },
-    stats: { moveSpeed: 105, attack: 45, attackRange: 200, attackInterval: 0.85, skillPower: 118, skillCooldown: 6 },
+    stats: { moveSpeed: 105, attack: 37, attackRange: 160, attackInterval: 0.9, skillPower: 118, skillCooldown: 6 },
   },
   {
     id: "pyoname",
@@ -108,9 +112,10 @@ window.PUCHI.define([
     look: { body: "wide", front: ["frogEyes", { k: "belly", y: 0.42, w: 0.6, h: 0.3 }], eyes: "none", mouth: "wide", feet: "big", faceY: 0.15 },
     normal: {
       name: "のびーるベロ",
-      desc: "長い舌をのばして、少し離れた相手もはたく。",
-      type: "melee",
-      params: { kb: 200, angle: 30 },
+      desc: "長い舌をまっすぐのばす。当たった相手を手前へ引き寄せる。",
+      type: "tongue",
+      fx: "frogTongue",
+      params: { out: 0.13, back: 0.2, radius: 10, kb: 260, angle: 25 },
     },
     skill: {
       name: "あまつぶジャンプ",
@@ -118,7 +123,7 @@ window.PUCHI.define([
       type: "rise",
       params: { lift: 700, reach: 45, height: 80, kb: 600, angle: 80, time: 0.5, active: 0.32 },
     },
-    stats: { moveSpeed: 150, attack: 26, attackRange: 85, attackInterval: 0.7, skillPower: 85, skillCooldown: 7 },
+    stats: { moveSpeed: 150, attack: 40, attackRange: 110, attackInterval: 0.7, skillPower: 85, skillCooldown: 7 },
   },
   {
     id: "shiofukin",
@@ -129,10 +134,11 @@ window.PUCHI.define([
     catchphrase: "大きな体でみんなを守る、のんびりくじら",
     look: { body: "wide", bw: 1.08, feet: "flat", front: [{ k: "belly", y: 0.48, w: 0.75, h: 0.28, color: "rgba(220, 240, 255, 0.75)" }, "spout"], eyes: "happy", mouth: "smile" },
     normal: {
-      name: "しおだま",
-      desc: "大きな水のかたまりを、ゆっくりまっすぐ飛ばす。",
-      type: "shot",
-      params: { speed: 280, radius: 14, kb: 200, angle: 25 },
+      name: "しおふきガイザー",
+      desc: "相手の足元から水柱を噴き上げ、真上へ打ち上げる。",
+      type: "erupt",
+      fx: "spout",
+      params: { delay: 0.28, width: 50, height: 120, active: 0.2, kb: 330, angle: 84 },
     },
     skill: {
       name: "うるおいシャワー",
@@ -140,7 +146,7 @@ window.PUCHI.define([
       type: "heal",
       params: { amount: 90, radius: 100, kb: 450, angle: 55 },
     },
-    stats: { moveSpeed: 115, attack: 29, attackRange: 190, attackInterval: 0.9, skillPower: 49, skillCooldown: 11 },
+    stats: { moveSpeed: 115, attack: 27, attackRange: 190, attackInterval: 1.0, skillPower: 49, skillCooldown: 11 },
   },
   {
     id: "samehaya",
@@ -152,9 +158,10 @@ window.PUCHI.define([
     look: { body: "bean", back: ["dorsalFin"], front: [{ k: "belly", y: 0.4, w: 0.6, h: 0.3, color: "rgba(240, 250, 255, 0.7)" }], eyes: "angry", mouth: "fang" },
     normal: {
       name: "ギザギザかみつき",
-      desc: "2 回つづけてかみつく。2 発目で飛ばす。",
+      desc: "大きな口で 2 回かみつく。2 発目で飛ばす。",
       type: "multi",
-      params: { hits: 2, gap: 0.31, kb: [80, 280], angle: [10, 35] },
+      fx: "jaws",
+      params: { hits: 2, gap: 0.31, startup: 0.08, kb: [80, 280], angle: [10, 35] },
     },
     skill: {
       name: "なみきりダッシュ",
@@ -162,6 +169,6 @@ window.PUCHI.define([
       type: "dash",
       params: { speed: 760, time: 0.3, knockback: 520, angle: 28 },
     },
-    stats: { moveSpeed: 160, attack: 21, attackRange: 48, attackInterval: 0.7, skillPower: 90, skillCooldown: 7 },
+    stats: { moveSpeed: 160, attack: 30, attackRange: 48, attackInterval: 0.7, skillPower: 90, skillCooldown: 7 },
   },
 ]);

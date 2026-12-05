@@ -49,11 +49,22 @@
   //   skillCooldown: スキルを再び使えるまでの時間（秒）
   //
   // normal.type / skill.type は技の動き方、params はその技だけが使う値（単位は論理 px・秒）。
-  // 技はすべて、キャラが向いている左右の向きに出る。
-  //   通常攻撃
-  //   melee: 目の前を殴る        multi: 目の前を params.hits 回、params.gap 秒おきに引っかく（kb・angle は 1 発ごと）
-  //   shot:  まっすぐ飛ぶ弾      lob:   山なりに飛び、床か相手に当たった所で params.splash の範囲に当たる
-  //   beam:  一瞬で届く細い光線
+  // normal.fx は通常攻撃の見た目の名前（normal-fx.js が描き分ける）。35 体で 1 つずつ違う。
+  // 技は（回る技を除き）キャラが向いている左右の向きに出る。startup は出るまでの時間、recover は出たあとの硬直。
+  //   通常攻撃（一覧と値は docs/normal-attacks.md。tests/normals.mjs で重複がないかを確かめる）
+  //   melee:  目の前を殴る                multi: 目の前を hits 回、gap 秒おきに引っかく（kb・angle は 1 発ごと）
+  //   swing:  頭の上から前まで振る（height）  lunge: 前へ踏みこんで突く（speed・time）
+  //   hop:    前へ跳びかかり、体でぶつかる     spin:  その場で回り、前後どちらにも当たる
+  //   whip:   長いムチ。先端（tip）で当てると強く飛ぶ   tongue: 舌をのばし、当たった相手を引き寄せる
+  //   flash:  前へ広がる扇（cone 度）         quake: 地面をたたき、地面を這う衝撃波を出す
+  //   shot:   まっすぐ飛ぶ弾                  rapid: 小さな弾を count 発、gap 秒おきに撃つ
+  //   spray:  細かい粒を扇に吐く（短い）       split: まっすぐ飛び、splitAt で 3 本に分かれる
+  //   wave:   上下に揺れて進む（sine / zigzag）  homing: 相手へ曲がって追う
+  //   bounce: 床ではずんで転がる               boomer: 前へ飛んで戻る（行きと帰りで当たる。tether は糸つき）
+  //   float:  ゆっくり浮かぶ泡。止まって割れる  cloud: 前へ流れて漂う雲
+  //   orbit:  体のまわりを回りながら広がる      lob:   山なりに飛び、床か相手に当たった所で splash の範囲に当たる
+  //   drop:   相手の真上から落とす（slant で斜め）  erupt: 相手の足元から柱を噴き出す
+  //   beam:   一瞬で届く細い光線
   //   スキル
   //   dash:  前へ空中でもまっすぐ突進して、通り道の相手をはね飛ばす（空中で足場へ移るのにも使える）
   //   ring:  まわりに当てて押し返す
