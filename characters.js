@@ -321,7 +321,7 @@
   // ---- 足 --------------------------------------------------------------
   function drawFeet(ctx, ch, g, kind) {
     const { x, y, cy, r, t } = g;
-    if (kind === "none") return;
+    if (kind === "none" || kind === "flat") return; // flat は足を見せない（体が床に着いている）
     ctx.fillStyle = ch.accent;
     if (kind === "tentacles") {
       // くらげの足：ゆれる細い帯
@@ -388,7 +388,7 @@
         ctx.arc(x + dx * eyeDx, y + dy * eyeDx, eyeR * 0.75 * k, 0, Math.PI * 2);
         ctx.fill();
       }
-    } else {
+    } else if (eyes !== "none") {
       for (const s of [-1, 1]) {
         const ex = x + s * eyeDx;
         drawEye(ctx, eyes, ex, y, eyeR, s, ink, L);
@@ -605,8 +605,9 @@
       ctx.fill();
     },
     // 頭の上の 1 本の炎（ろうそくの芯など）
-    wick(ctx, ch, { x, top, r, t }, o) {
+    wick(ctx, ch, { x, top: top0, r, t }, o) {
       const k = o.size || 1;
+      const top = top0 + (o.dy || 0) * r;
       ctx.strokeStyle = "#3a2a20";
       ctx.lineWidth = Math.max(1.5, r * 0.07);
       ctx.beginPath();
@@ -1311,6 +1312,28 @@
           ctx.lineTo(fx + s * r * 0.85, fy + r * (0.1 + dy * 2));
           ctx.stroke();
         }
+      }
+    },
+    // かえるの目：頭の上の 2 つのこぶに目がある
+    frogEyes(ctx, ch, { x, top, r, look }) {
+      for (const s of [-1, 1]) {
+        const ex = x + s * r * 0.45;
+        const ey = top + r * 0.05;
+        ctx.fillStyle = ch.color;
+        ctx.strokeStyle = darken(ch.accent, 0.25);
+        ctx.lineWidth = Math.max(1.2, r * 0.05);
+        ctx.beginPath();
+        ctx.arc(ex, ey, r * 0.3, Math.PI * 0.9, Math.PI * 2.1);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(ex, ey, r * 0.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#26222e";
+        ctx.beginPath();
+        ctx.arc(ex + look * r * 0.06, ey, r * 0.11, 0, Math.PI * 2);
+        ctx.fill();
       }
     },
     // ゴーグル（顔の上に描く：look.over）
