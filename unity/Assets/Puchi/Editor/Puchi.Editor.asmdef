@@ -1,0 +1,14 @@
+{
+  "name": "Puchi.Editor",
+  "rootNamespace": "Puchi.EditorTools",
+  "references": [
+    "Puchi.Sim",
+    "Puchi.Game",
+    "Unity.RenderPipelines.Core.Runtime",
+    "Unity.RenderPipelines.Universal.Runtime",
+    "Unity.RenderPipelines.Universal.2D.Runtime"
+  ],
+  "includePlatforms": ["Editor"],
+  "excludePlatforms": [],
+  "autoReferenced": true
+}
